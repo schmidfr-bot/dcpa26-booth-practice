@@ -518,7 +518,15 @@ function speakerFromAudio(chars) {
 }
 const coachEl = document.getElementById('coach'), coachBars = [...coachEl.querySelectorAll('i')];
 function showCoach() { coachEl.classList.toggle('on', (live || !!conv) && speaker === 'coach'); }
+// remember which attendees this browser has already met, so new sessions lead with ones not seen lately
+const SEEN_KEY = 'dcpa26_seen';
+function loadSeen() { try { return JSON.parse(localStorage.getItem(SEEN_KEY)) || []; } catch (e) { return []; } }
+function markSeen(p) {
+  if (!p || p === 'coach') return;
+  try { const s = loadSeen().filter(x => x !== p); s.push(p); localStorage.setItem(SEEN_KEY, JSON.stringify(s.slice(-20))); } catch (e) {}
+}
 function setPersona(p) {
+  markSeen(p);
   persona = PERSONAS[p] ? p : 'tax'; showCoach();
   const [n, r] = PERSONAS[p] || PERSONAS.tax;
   cap.textContent = n; const sm = document.createElement('small'); sm.textContent = r; cap.append(sm);
@@ -537,6 +545,11 @@ goBtn.addEventListener('click', async () => {
     // 'audit' (Linda) and 'hurried' (Jess) are paused until a female character is drawn; add them back here then
     const ATTENDEES = ['audit_lead', 'ops', 'talent', 'tax', 'cas', 'managing', 'vendor'];
     for (let i = ATTENDEES.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ATTENDEES[i], ATTENDEES[j]] = [ATTENDEES[j], ATTENDEES[i]]; }
+    { // attendees not met yet come first (in random order), then the ones met longest ago
+      const seen = loadSeen();
+      const rank = a => { const i = seen.indexOf(a); return i < 0 ? -1 : i; };
+      ATTENDEES.sort((a, b) => rank(a) - rank(b));
+    }
     ATTENDEES.splice(ATTENDEES.indexOf('tax'), 1); ATTENDEES.push('tax');   // the tired 6-person-firm tax partner always comes last
     conv = await Conversation.startSession({
       agentId: AGENT_ID,
