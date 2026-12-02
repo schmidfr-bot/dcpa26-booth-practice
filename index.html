@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DCPA26 Booth Practice</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;700&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a comic panel at a conference booth: plain, warm, a little wry.
+   IDEA: the page is one graphic-novel panel; Dale stands in it and talks.
+   PICTURE: the live 3D Dale fills the panel; a caption box names who is talking.
+   COLOUR and TYPE: slate night ground, cream caption boxes, teal accent from the badge; Inter Tight + Inter.
+   LAYOUT: panel on top, controls in one row under it; stacks on phones. */
+:root{--bg:#3b3f4a;--panel:#2f323b;--ink:#15131a;--cream:#f3efe4;--teal:#1f7f93;--muted:#b9bcc6}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--panel);color:var(--cream);font:16px/1.5 Inter,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center}
+.wrap{width:min(100%,760px);flex:1;display:flex;flex-direction:column;padding:16px;gap:14px}
+.panel{position:relative;flex:1;min-height:420px;background:var(--bg);border:4px solid var(--ink);border-radius:6px;box-shadow:6px 6px 0 var(--ink);overflow:hidden}
+.panel canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.cap{position:absolute;left:14px;top:14px;max-width:70%;background:var(--cream);color:var(--ink);border:3px solid var(--ink);padding:6px 12px 7px;font:700 15px/1.25 "Inter Tight",sans-serif}
+.cap small{display:block;font:500 13px/1.3 Inter,sans-serif;color:#45424c}
+.bubble{position:absolute;right:14px;bottom:14px;left:30%;background:var(--cream);color:var(--ink);border:3px solid var(--ink);border-radius:18px;padding:8px 14px;font:500 15px/1.35 Inter,sans-serif;display:none}
+.bubble.on{display:block}
+.load{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font:500 15px Inter,sans-serif}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button,.file{font:700 16px "Inter Tight",sans-serif;min-height:46px;padding:0 20px;border:3px solid var(--ink);border-radius:6px;background:var(--teal);color:#fff;box-shadow:3px 3px 0 var(--ink);cursor:pointer}
+button:focus-visible,.file:focus-within{outline:3px solid var(--cream);outline-offset:2px}
+button:disabled{opacity:.6;cursor:default}
+button.stop{background:#a2353f}
+.file{background:var(--cream);color:var(--ink);display:inline-flex;align-items:center}
+.file input{position:absolute;width:1px;height:1px;opacity:0}
+.status{color:var(--muted);font-size:14px;flex:1 1 180px}
+.note{color:var(--muted);font-size:13px;margin:0}
+@media(max-width:600px){.panel{min-height:62vh}.cap{font-size:14px}.bubble{left:14px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="panel" id="panel">
+    <div class="load" id="load">Loading Dale…</div>
+    <div class="cap" id="cap">Dale Kowalski<small>Tax partner, small Ohio firm</small></div>
+    <div class="bubble" id="bubble"></div>
+  </div>
+  <div class="bar">
+    <button id="go" disabled>Start practice</button>
+    <label class="file">Lip-sync test with an audio file<input type="file" id="file" accept="audio/*"></label>
+    <span class="status" id="status">Getting ready…</span>
+  </div>
+  <p class="note">Uses your microphone. Only Dale is drawn so far; when the agent plays another attendee, the caption changes and Dale stands in.</p>
+</div>
+<script type="module">
+{
+const { THREE, GLTFLoader, Conversation } = await import('./vendor.js');
+const AGENT_ID = 'agent_7501m8tjc4mzfy3bkxzw37fv2kwa';
+const $ = id => document.getElementById(id);
+const panel = $('panel'), statusEl = $('status'), goBtn = $('go'), cap = $('cap'), bubble = $('bubble');
+
+// ---------- renderer / camera (matches the Blender front camera) ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+panel.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color().setRGB(0.05, 0.055, 0.07, THREE.LinearSRGBColorSpace);
+const camera = new THREE.PerspectiveCamera(28.8, 1, 0.01, 20);
+const target = new THREE.Vector3(0, 1.47, 0.04);
+camera.position.set(0, 1.56, 1.34); camera.lookAt(target);
+function resize() {
+  const w = panel.clientWidth, h = panel.clientHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h;
+  // keep the bust in frame on wide panels and narrow phones alike
+  const fit = camera.aspect < 0.8 ? 28.8 * (0.8 / camera.aspect) ** 0.8 : 28.8;
+  camera.fov = Math.min(fit, 48); camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(panel);
+
+// ---------- comic toon shader: 3 hard bands from the same 3 sun lights as the Blender file ----------
+const lin = (r, g, b) => new THREE.Color().setRGB(r, g, b, THREE.LinearSRGBColorSpace);
+const srgb = (r, g, b) => new THREE.Color(`rgb(${r},${g},${b})`);
+const TOON = {
+  Skin_Face:  [[234,190,152],[184,124,92],[122,76,58], .58, .12],
+  Hair:       [[206,206,210],[146,146,156],[92,92,104], .62, .22],
+  Brow:       [[150,148,152],[96,94,100],[60,58,64], .60, .20],
+  EyeWhite:   [[236,230,214],[196,184,172],[150,138,130], .25, .06],
+  Shirt_v2:   [[180,206,230],[124,152,188],[76,92,130], .60, .20],
+  Cardigan_v2:[[150,116,82],[104,78,58],[60,42,36], .60, .20],
+  Lanyard_v2: [[34,132,150],[22,90,108],[12,50,64], .60, .20],
+  Button_v2:  [[90,66,48],[62,46,36],[38,28,24], .60, .20],
+  Clip_v2:    [[176,180,186],[116,120,128],[72,74,82], .60, .20],
+  Badge_v2:   [[244,242,234],[206,204,196],[160,158,150], .20, .05],
+  Tie_v3:     [[92,40,46],[60,26,32],[34,14,20], .60, .20],
+};
+const FLAT = {
+  Ink_Line: lin(0.022,0.018,0.022), MouthInside: lin(0.09,0.025,0.03), Teeth: lin(0.78,0.74,0.66),
+  BadgeBand: srgb(28,110,130), Txt_White: srgb(250,250,250), Txt_Dark: srgb(30,30,36),
+};
+const INK = lin(0.022,0.018,0.022);
+// Blender sun directions converted to three's Y-up (x, z, -y); vectors point toward the light
+const L = [ [new THREE.Vector3(-0.8, 0.52, 0.3).normalize(), 3.6],
+            [new THREE.Vector3(0.788, 0.21, 0.578).normalize(), 0.99],
+            [new THREE.Vector3(-0.1, -0.796, 0.597).normalize(), 0.95] ];
+
+const VERT = `
+#include <common>
+#include <color_pars_vertex>
+#include <morphtarget_pars_vertex>
+uniform float uPush;
+varying vec3 vN; varying vec3 vW;
+void main(){
+  #include <color_vertex>
+  #include <morphinstance_vertex>
+  #include <morphcolor_vertex>
+  #include <beginnormal_vertex>
+  #include <morphnormal_vertex>
+  #include <begin_vertex>
+  #include <morphtarget_vertex>
+  transformed += normalize(objectNormal) * uPush;
+  vec4 w = modelMatrix * vec4(transformed, 1.0);
+  vW = w.xyz; vN = normalize(mat3(modelMatrix) * objectNormal);
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+const FRAG = `
+uniform vec3 uBase, uShadow, uDeep, uL0, uL1, uL2, uE; uniform float uT1, uT2, uMode;
+uniform vec3 uIrisC; uniform vec3 cTop, cLow, cRing, cPupil;
+varying vec3 vN; varying vec3 vW;
+#include <color_pars_fragment>
+float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+void main(){
+  vec3 n = normalize(vN);
+  if (!gl_FrontFacing) n = -n;
+  float lum = (uE.x*max(dot(n,uL0),0.) + uE.y*max(dot(n,uL1),0.) + uE.z*max(dot(n,uL2),0.)) / 3.14159 + 0.055;
+  vec3 base = uBase, sh = uShadow;
+  vec3 col;
+  if (uMode > 2.5) {             // iris: rings, pupil and catch-light
+    vec2 d = (vW.xy - uIrisC.xy) / 0.0078; float r = length(d);
+    col = d.y > 0. ? cTop : cLow;
+    if (r > 0.80) col = cRing;
+    if (r < 0.36) col = cPupil;
+    if (length(d - vec2(-0.38, 0.02)) < 0.17) col = vec3(1.);
+  } else {
+    #ifdef USE_COLOR
+    if (uMode > 0.5 && uMode < 1.5) {   // skin paint: stubble / bags / ruddy nose
+      vec3 p = vColor.rgb;
+      base = mix(base, vec3(.47,.42,.42), p.r*.22); base = mix(base, vec3(.55,.36,.38), p.g*.6); base = mix(base, vec3(.80,.42,.36), p.b*.35);
+      sh = mix(sh, vec3(.30,.26,.28), p.r*.22); sh = mix(sh, vec3(.33,.20,.25), p.g*.6); sh = mix(sh, vec3(.55,.25,.22), p.b*.3);
+    }
+    #endif
+    col = lum > uT1 ? base : sh;
+    if (lum < uT2) col = uDeep;
+    #ifdef USE_COLOR
+    if (uMode > 0.5 && uMode < 1.5) {
+      vec3 q = vW * 893.0; vec3 c = floor(q); vec3 f = fract(q) - 0.5;
+      vec2 o = vec2(h21(c.xy + c.z), h21(c.yz - c.x)) - 0.5;
+      if (length(f.xy - o*0.6) < 0.16 && h21(c.xz) > 0.5) col = mix(col, vec3(.16,.13,.14), vColor.r*.7);
+    }
+    #endif
+    if (uMode > 1.5 && uMode < 2.5 && vW.y > 1.6395) col = mix(col, vec3(.29,.25,.23), 1.0); // eye-white lid shadow
+  }
+  gl_FragColor = vec4(col, 1.0);
+  #include <colorspace_fragment>
+}`;
+function toonMat(name, mode = 0, vertexColors = false) {
+  const t = TOON[name], f = FLAT[name] || (name === 'Iris_v14' ? srgb(52,78,98) : undefined);
+  const ff = f || srgb(200,0,200); if (!t && !f) console.warn('unmapped material', name);
+  const c = t ? t.slice(0, 3).map(a => srgb(...a)) : [ff, ff, ff];
+  return new THREE.ShaderMaterial({
+    vertexShader: VERT, fragmentShader: FRAG, vertexColors, side: THREE.FrontSide,
+    uniforms: {
+      uBase: { value: c[0] }, uShadow: { value: c[1] }, uDeep: { value: c[2] },
+      uT1: { value: t ? t[3] : -1 }, uT2: { value: t ? t[4] : -2 }, uMode: { value: mode }, uPush: { value: 0 },
+      uL0: { value: L[0][0] }, uL1: { value: L[1][0] }, uL2: { value: L[2][0] },
+      uE: { value: new THREE.Vector3(L[0][1], L[1][1], L[2][1]) },
+      uIrisC: { value: new THREE.Vector3() },
+      cTop: { value: srgb(52,78,98) }, cLow: { value: srgb(92,128,150) }, cRing: { value: srgb(26,34,44) }, cPupil: { value: srgb(10,10,14) },
+    },
+  });
+}
+function outlineMat(push) {
+  return new THREE.ShaderMaterial({
+    vertexShader: VERT, side: THREE.BackSide,
+    fragmentShader: `uniform vec3 uInk; void main(){ gl_FragColor = vec4(uInk,1.); \n#include <colorspace_fragment>\n }`,
+    uniforms: { uInk: { value: INK }, uPush: { value: push } },
+  });
+}
+
+// ---------- load Dale ----------
+const rig = new THREE.Group(); scene.add(rig);
+const morphMeshes = [];
+const gltf = await new GLTFLoader().loadAsync('./dale.glb', e => {
+  if (e.total) $('load').textContent = `Loading Dale… ${Math.round(e.loaded / e.total * 100)}%`;
+});
+const holders = [];
+gltf.scene.traverse(o => { if (o.isMesh) holders.push(o); });
+for (const m of holders) {
+  const mname = m.material?.name || '';
+  const node = m.parent && !m.parent.isScene && m.parent.userData?.outline !== undefined ? m.parent : m;
+  const push = node.userData?.outline || 0;
+  const mode = mname === 'Skin_Face' ? 1 : mname === 'EyeWhite' ? 2 : mname === 'Iris_v14' ? 3 : 0;
+  const hasCol = !!m.geometry.attributes.color && mode === 1;
+  m.material = toonMat(mname, mode, hasCol);
+  if (mode === 3) { m.geometry.computeBoundingSphere(); m.material.uniforms.uIrisC.value.copy(m.geometry.boundingSphere.center); }
+  if (mname === 'Teeth') { m.visible = false; continue; }   // mouth inside stays one flat colour
+  if (m.morphTargetDictionary) morphMeshes.push(m);
+  if (push > 0 && mname !== 'MouthInside') {
+    const o = new THREE.Mesh(m.geometry, outlineMat(push));
+    if (m.morphTargetInfluences) o.morphTargetInfluences = m.morphTargetInfluences;
+    o.morphTargetDictionary = m.morphTargetDictionary;
+    m.parent.add(o); o.position.copy(m.position); o.quaternion.copy(m.quaternion); o.scale.copy(m.scale);
+  }
+}
+rig.add(gltf.scene);
+$('load').remove();
+const neckPivot = new THREE.Vector3(0, 1.50, -0.03);
+gltf.scene.position.sub(neckPivot); rig.position.copy(neckPivot);
+resize();
+
+// ---------- face controls ----------
+const face = { jawOpen: 0, mouthWide: 0, mouthRound: 0, blink: 0 };
+function applyFace() {
+  for (const m of morphMeshes) {
+    const d = m.morphTargetDictionary, inf = m.morphTargetInfluences;
+    for (const k in face) if (d[k] !== undefined) inf[d[k]] = face[k];
+  }
+}
+let nextBlink = performance.now() + 1500, blinkStart = -1;
+
+// ---------- audio → mouth ----------
+let conv = null, testSrc = null, testAnalyser = null, testCtx = null;
+let level = 0, centroid = 0;
+function readAudio() {
+  let data = null, vol = 0;
+  if (conv) { try { data = conv.getOutputByteFrequencyData(); vol = conv.getOutputVolume(); } catch (e) {} }
+  else if (testAnalyser) {
+    data = new Uint8Array(testAnalyser.frequencyBinCount); testAnalyser.getByteFrequencyData(data);
+    let s = 0; for (let i = 0; i < data.length; i++) s += data[i]; vol = s / data.length / 255 * 2.2;
+  }
+  if (!data || !data.length) return [0, 0];
+  let tot = 0, wsum = 0; const n = Math.floor(data.length * 0.5);
+  for (let i = 2; i < n; i++) { tot += data[i]; wsum += data[i] * i; }
+  return [Math.min(1, vol), tot > 0 ? wsum / tot / n : 0];
+}
+
+// ---------- animation loop ----------
+let last = performance.now(), speaking = false;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const [vol, cen] = readAudio();
+  const k = vol > level ? 1 - Math.exp(-dt * 28) : 1 - Math.exp(-dt * 12);
+  level += (vol - level) * k; centroid += (cen - centroid) * (1 - Math.exp(-dt * 10));
+  const open = Math.max(0, Math.min(1, (level - 0.03) * 3.2));
+  const flutter = open > 0.05 ? 0.12 * Math.sin(now / 55) * open : 0;   // syllable chatter
+  face.jawOpen = Math.max(0, Math.min(1, open + flutter));
+  face.mouthWide = Math.max(0, Math.min(1, (centroid - 0.22) * 4)) * open;
+  face.mouthRound = Math.max(0, Math.min(1, (0.16 - centroid) * 6)) * open * 0.8;
+  // blinks
+  if (now > nextBlink && blinkStart < 0) blinkStart = now;
+  if (blinkStart >= 0) {
+    const t = (now - blinkStart) / 150;
+    face.blink = t < 1 ? Math.sin(Math.PI * t) : 0;
+    if (t >= 1) { blinkStart = -1; nextBlink = now + 2200 + Math.random() * 3800; }
+  }
+  if (window.__dale?.hold) Object.assign(face, window.__dale.hold);
+  applyFace();
+  // head stays still for now; only the mouth and eyelids move
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------- personas from the agent's set_persona tool ----------
+const PERSONAS = {
+  tax:      ['Dale Kowalski', 'Tax partner, small Ohio firm'],
+  audit:    ['Linda Moreno', 'Audit manager (Dale stands in)'],
+  cas:      ['Marcus Bell', 'Small firm owner (Dale stands in)'],
+  managing: ['Tom Whitfield', 'Managing partner (Dale stands in)'],
+  vendor:   ['Kyle Brandt', 'Software vendor (Dale stands in)'],
+  hurried:  ['Jess Park', 'Staff accountant (Dale stands in)'],
+  coach:    ['Coach', 'Feedback on your booth conversation'],
+};
+function setPersona(p) {
+  const [n, r] = PERSONAS[p] || PERSONAS.tax;
+  cap.textContent = n; const sm = document.createElement('small'); sm.textContent = r; cap.append(sm);
+}
+
+// ---------- conversation ----------
+statusEl.textContent = 'Ready. Press Start and allow the microphone.';
+goBtn.disabled = false;
+goBtn.addEventListener('click', async () => {
+  if (conv) { goBtn.disabled = true; try { await conv.endSession(); } catch (e) {} return; }
+  stopTest();
+  goBtn.disabled = true; statusEl.textContent = 'Connecting…';
+  try {
+    await navigator.mediaDevices.getUserMedia({ audio: true });
+    conv = await Conversation.startSession({
+      agentId: AGENT_ID,
+      connectionType: 'websocket',
+      clientTools: { set_persona: ({ persona }) => { setPersona(persona); return 'ok'; } },
+      onConnect: () => { statusEl.textContent = 'Connected. Say hello to the booth.'; goBtn.textContent = 'End practice'; goBtn.classList.add('stop'); goBtn.disabled = false; },
+      onDisconnect: () => { conv = null; statusEl.textContent = 'Practice ended.'; goBtn.textContent = 'Start practice'; goBtn.classList.remove('stop'); goBtn.disabled = false; bubble.classList.remove('on'); },
+      onError: (m) => { statusEl.textContent = 'Error: ' + (typeof m === 'string' ? m : 'connection problem'); },
+      onModeChange: ({ mode }) => { speaking = mode === 'speaking'; statusEl.textContent = speaking ? 'Speaking…' : 'Listening…'; },
+      onMessage: ({ source, message }) => {
+        if (source === 'ai' && message) { bubble.textContent = message; bubble.classList.add('on'); }
+      },
+    });
+  } catch (e) {
+    conv = null; goBtn.disabled = false;
+    statusEl.textContent = e?.name === 'NotAllowedError' ? 'Microphone was blocked. Allow it and try again.' : e?.name === 'NotFoundError' ? 'No microphone found. Plug in a mic or headset and try again.' : 'Could not connect: ' + (e?.message || e);
+  }
+});
+
+// ---------- lip-sync test with a local audio file ----------
+function stopTest() { try { testSrc?.stop?.(); } catch (e) {} testSrc = null; testAnalyser = null; }
+$('file').addEventListener('change', async (ev) => {
+  const f = ev.target.files?.[0]; if (!f) return;
+  if (conv) { statusEl.textContent = 'End the practice first.'; return; }
+  stopTest();
+  testCtx = testCtx || new AudioContext(); await testCtx.resume();
+  const buf = await testCtx.decodeAudioData(await f.arrayBuffer());
+  const src = testCtx.createBufferSource(); src.buffer = buf;
+  const an = testCtx.createAnalyser(); an.fftSize = 512; an.smoothingTimeConstant = 0.3;
+  src.connect(an); an.connect(testCtx.destination); src.start();
+  testSrc = src; testAnalyser = an; statusEl.textContent = 'Playing ' + f.name;
+  src.onended = () => { if (testSrc === src) { stopTest(); statusEl.textContent = 'Test finished.'; } };
+  ev.target.value = '';
+});
+window.__dale = { face, setPersona, rig };
+}
+</script>
+</body>
+</html>
