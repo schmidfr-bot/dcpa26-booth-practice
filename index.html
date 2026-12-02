@@ -519,7 +519,11 @@ goBtn.addEventListener('click', async () => {
       },
       onInterruption: () => { timeline = []; },
       onMessage: ({ source, message }) => {
-        if (source === 'ai' && message) { bubble.textContent = message; bubble.classList.add('on'); }
+        if (source === 'ai' && message) {
+          // strip voice tags like <Paul>...</Paul> so the attendee's name never shows on screen
+          const clean = message.replace(/<\/?[A-Za-z][\w-]*>/g, '').replace(/\s+/g, ' ').trim();
+          if (clean) { bubble.textContent = clean; bubble.classList.add('on'); }
+        }
       },
     });
   } catch (e) {
