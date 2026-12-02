@@ -506,8 +506,12 @@ goBtn.addEventListener('click', async () => {
   goBtn.disabled = true; statusEl.textContent = 'Connecting…'; live = true; persona = 'coach'; showCoach();
   try {
     await navigator.mediaDevices.getUserMedia({ audio: true });
+    // shuffle all nine attendees for this session (Fisher-Yates), so every run starts somewhere different
+    const ATTENDEES = ['audit_lead', 'ops', 'talent', 'tax', 'audit', 'cas', 'managing', 'vendor', 'hurried'];
+    for (let i = ATTENDEES.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ATTENDEES[i], ATTENDEES[j]] = [ATTENDEES[j], ATTENDEES[i]]; }
     conv = await Conversation.startSession({
       agentId: AGENT_ID,
+      dynamicVariables: { round_order: ATTENDEES.join(', ') },
       connectionType: 'websocket',
       clientTools: { set_persona: ({ persona }) => { setPersona(persona); return 'ok'; } },
       onConnect: () => { live = true; persona = 'coach'; showCoach(); statusEl.textContent = 'Connected. Say hello to the booth.'; goBtn.textContent = 'End practice'; goBtn.classList.add('stop'); goBtn.disabled = false; },
