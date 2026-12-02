@@ -556,7 +556,7 @@ goBtn.addEventListener('click', async () => {
         if (source === 'ai' && message) {
           addSegments(message);
           // strip voice tags like <Paul>...</Paul> so the attendee's name never shows on screen
-          const clean = message.replace(/<\/?[A-Za-z][\w-]*>/g, '').replace(/\s+/g, ' ').trim();
+          const clean = message.replace(/<\/?[A-Za-z][\w-]*>/g, '').replace(/\[[^\]]{1,30}\]/g, '').replace(/\*[^*]{1,30}\*/g, '').replace(/\s+/g, ' ').trim();
           if (clean) { bubble.textContent = clean; bubble.classList.add('on'); }
         }
       },
