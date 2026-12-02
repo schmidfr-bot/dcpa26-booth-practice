@@ -47,7 +47,7 @@ button.alt{background:var(--cream);color:var(--ink)}
 <body>
 <div class="wrap">
   <div class="panel" id="panel">
-    <div class="load" id="load">Loading Dale…</div>
+    <div class="load" id="load">Loading…</div>
     <div class="cap" id="cap">Dale Kowalski<small>Tax partner, small Ohio firm</small></div>
     <div class="bubble" id="bubble"></div>
     <div class="coach" id="coach" aria-live="polite"><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span>Coach<small>Narrator voice</small></span></div>
@@ -58,7 +58,7 @@ button.alt{background:var(--cream);color:var(--ink)}
     <label class="file">Lip-sync test with an audio file<input type="file" id="file" accept="audio/*"></label>
     <span class="status" id="status">Getting ready…</span>
   </div>
-  <p class="note">Uses your microphone. Only Dale is drawn so far; when the agent plays another attendee, the caption changes and Dale stands in.</p>
+  <p class="note">Uses your microphone. Demo note: only one attendee character has been drawn so far, so every attendee looks the same on screen. Each one has their own voice, story and needs.</p>
 </div>
 <script type="module">
 {
@@ -204,7 +204,7 @@ function outlineMat(push) {
 const rig = new THREE.Group(); scene.add(rig);
 const morphMeshes = [];
 const gltf = await new GLTFLoader().loadAsync('./dale.glb', e => {
-  if (e.total) $('load').textContent = `Loading Dale… ${Math.round(e.loaded / e.total * 100)}%`;
+  if (e.total) $('load').textContent = `Loading… ${Math.round(e.loaded / e.total * 100)}%`;
 });
 const holders = [];
 gltf.scene.traverse(o => { if (o.isMesh) holders.push(o); });
@@ -567,7 +567,7 @@ $('line').addEventListener('click', async () => {
   stopTest(); await (testCtx = testCtx || new AudioContext()).resume();
   lineEnv = await loadLine();
   const src = testCtx.createBufferSource(); src.buffer = lineBuf; src.connect(testCtx.destination);
-  src.start(); startLine(performance.now()); testSrc = src; statusEl.textContent = 'Playing Dale test line';
+  src.start(); startLine(performance.now()); testSrc = src; statusEl.textContent = 'Playing a test line';
   src.onended = () => { if (testSrc === src) { stopTest(); statusEl.textContent = 'Test finished.'; } };
 });
 // ---------- lip-sync test with a local audio file (no text, so it uses the loudness fallback) ----------
