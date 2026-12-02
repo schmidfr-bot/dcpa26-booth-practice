@@ -19,6 +19,7 @@ body{margin:0;background:var(--panel);color:var(--cream);font:16px/1.5 Inter,sys
 .wrap{width:min(100%,760px);flex:1;display:flex;flex-direction:column;padding:16px;gap:14px}
 .panel{position:relative;flex:1;min-height:420px;background:var(--bg);border:4px solid var(--ink);border-radius:6px;box-shadow:6px 6px 0 var(--ink);overflow:hidden}
 .panel canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.panel::after{content:'';position:absolute;left:0;right:0;bottom:0;height:16%;background:linear-gradient(to bottom,rgba(13,14,18,0),var(--bg) 85%);pointer-events:none}
 .cap{display:none;position:absolute;left:14px;top:14px;max-width:70%;background:var(--cream);color:var(--ink);border:3px solid var(--ink);padding:6px 12px 7px;font:700 15px/1.25 "Inter Tight",sans-serif}
 .cap small{display:block;font:500 13px/1.3 Inter,sans-serif;color:#45424c}
 .bubble{position:absolute;right:14px;bottom:14px;left:30%;background:var(--cream);color:var(--ink);border:3px solid var(--ink);border-radius:18px;padding:8px 14px;font:500 15px/1.35 Inter,sans-serif;display:none}
@@ -74,14 +75,15 @@ panel.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color().setRGB(0.05, 0.055, 0.07, THREE.LinearSRGBColorSpace);
 const camera = new THREE.PerspectiveCamera(28.8, 1, 0.01, 20);
-const target = new THREE.Vector3(0, 1.47, 0.04);
+const target = new THREE.Vector3(0, 1.45, 0.04);
 camera.position.set(0, 1.56, 1.34); camera.lookAt(target);
 function resize() {
   const w = panel.clientWidth, h = panel.clientHeight;
   renderer.setSize(w, h, false); camera.aspect = w / h;
   // keep the bust in frame on wide panels and narrow phones alike
-  const fit = camera.aspect < 0.8 ? 28.8 * (0.8 / camera.aspect) ** 0.8 : 28.8;
-  camera.fov = Math.min(fit, 48); camera.updateProjectionMatrix();
+  const BASE = 37;   // zoomed out a little so he reads as a smaller figure in the scene
+  const fit = camera.aspect < 0.8 ? BASE * (0.8 / camera.aspect) ** 0.8 : BASE;
+  camera.fov = Math.min(fit, 56); camera.updateProjectionMatrix();
 }
 new ResizeObserver(resize).observe(panel);
 
@@ -415,7 +417,7 @@ function updateMouth(tClock, dt) {
   const e = visemeAt(tClock);
   const usingText = tClock - lastAlignAt < 15000 && timeline.length > 0;
   for (const k of KEYS) mtarget[k] = 0;
-  const coachTalking = !!conv && persona === 'coach';
+  const coachTalking = (live || !!conv) && persona === 'coach';
   if (coachTalking) {
     // the coach is an off-screen narrator: Dale listens with his mouth closed, the coach badge shows the voice
     coachBars.forEach((b, i) => { b.style.height = (4 + 18 * Math.min(1, level * (1.4 - 0.25 * Math.abs(i - 2)) * (0.75 + 0.25 * Math.sin(tClock / 90 + i * 1.7)))) + 'px'; });
@@ -456,6 +458,12 @@ function step(now, dt) {
     face.blink = t < 1 ? Math.sin(Math.PI * t) : 0;
     if (t >= 1) { blinkStart = -1; nextBlink = now + 2200 + Math.random() * 3800; }
   }
+  // subtle idle life: slow breathing and a gentle weight shift (kept tiny on purpose)
+  const tb = lipClock() / 1000;
+  rig.position.y = neckPivot.y + 0.0016 * Math.sin(tb * 2 * Math.PI / 4.2);
+  rig.rotation.x = 0.0035 * Math.sin(tb * 2 * Math.PI / 4.2 + 0.6);
+  rig.rotation.z = 0.0045 * Math.sin(tb * 2 * Math.PI / 9.5) + 0.002 * Math.sin(tb * 2 * Math.PI / 5.3);
+  rig.rotation.y = 0.006 * Math.sin(tb * 2 * Math.PI / 12.7);
   if (window.__dale?.hold) Object.assign(face, window.__dale.hold);
   applyFace();
   renderer.render(scene, camera);
@@ -477,9 +485,9 @@ const PERSONAS = {
   hurried:  ['Jess Park', 'Staff accountant (Dale stands in)'],
   coach:    ['Coach', 'Feedback on your booth conversation'],
 };
-let persona = 'coach';
+let persona = 'coach', live = false;
 const coachEl = document.getElementById('coach'), coachBars = [...coachEl.querySelectorAll('i')];
-function showCoach() { coachEl.classList.toggle('on', !!conv && persona === 'coach'); }
+function showCoach() { coachEl.classList.toggle('on', (live || !!conv) && persona === 'coach'); }
 function setPersona(p) {
   persona = PERSONAS[p] ? p : 'tax'; showCoach();
   const [n, r] = PERSONAS[p] || PERSONAS.tax;
@@ -492,15 +500,15 @@ goBtn.disabled = false;
 goBtn.addEventListener('click', async () => {
   if (conv) { goBtn.disabled = true; try { await conv.endSession(); } catch (e) {} return; }
   stopTest();
-  goBtn.disabled = true; statusEl.textContent = 'Connecting…';
+  goBtn.disabled = true; statusEl.textContent = 'Connecting…'; live = true; persona = 'coach'; showCoach();
   try {
     await navigator.mediaDevices.getUserMedia({ audio: true });
     conv = await Conversation.startSession({
       agentId: AGENT_ID,
       connectionType: 'websocket',
       clientTools: { set_persona: ({ persona }) => { setPersona(persona); return 'ok'; } },
-      onConnect: () => { persona = 'coach'; showCoach(); statusEl.textContent = 'Connected. Say hello to the booth.'; goBtn.textContent = 'End practice'; goBtn.classList.add('stop'); goBtn.disabled = false; },
-      onDisconnect: () => { conv = null; statusEl.textContent = 'Practice ended.'; goBtn.textContent = 'Start practice'; goBtn.classList.remove('stop'); goBtn.disabled = false; bubble.classList.remove('on'); persona = 'coach'; showCoach(); },
+      onConnect: () => { live = true; persona = 'coach'; showCoach(); statusEl.textContent = 'Connected. Say hello to the booth.'; goBtn.textContent = 'End practice'; goBtn.classList.add('stop'); goBtn.disabled = false; },
+      onDisconnect: () => { conv = null; statusEl.textContent = 'Practice ended.'; goBtn.textContent = 'Start practice'; goBtn.classList.remove('stop'); goBtn.disabled = false; bubble.classList.remove('on'); live = false; persona = 'coach'; showCoach(); },
       onError: (m) => { statusEl.textContent = 'Error: ' + (typeof m === 'string' ? m : 'connection problem'); },
       onModeChange: ({ mode }) => { speaking = mode === 'speaking'; statusEl.textContent = speaking ? 'Speaking…' : 'Listening…'; },
       onAudioAlignmentPlayback: ({ alignment }) => {
@@ -512,7 +520,7 @@ goBtn.addEventListener('click', async () => {
       },
     });
   } catch (e) {
-    conv = null; goBtn.disabled = false;
+    conv = null; live = false; showCoach(); goBtn.disabled = false;
     statusEl.textContent = e?.name === 'NotAllowedError' ? 'Microphone was blocked. Allow it and try again.' : e?.name === 'NotFoundError' ? 'No microphone found. Plug in a mic or headset and try again.' : 'Could not connect: ' + (e?.message || e);
   }
 });
