@@ -23,6 +23,11 @@ body{margin:0;background:var(--panel);color:var(--cream);font:16px/1.5 Inter,sys
 .cap small{display:block;font:500 13px/1.3 Inter,sans-serif;color:#45424c}
 .bubble{position:absolute;right:14px;bottom:14px;left:30%;background:var(--cream);color:var(--ink);border:3px solid var(--ink);border-radius:18px;padding:8px 14px;font:500 15px/1.35 Inter,sans-serif;display:none}
 .bubble.on{display:block}
+.coach{position:absolute;left:14px;top:14px;display:none;align-items:center;gap:10px;background:var(--cream);color:var(--ink);border:3px solid var(--ink);border-radius:6px;padding:6px 12px;font:700 15px/1.2 "Inter Tight",sans-serif;box-shadow:3px 3px 0 var(--ink)}
+.coach.on{display:flex}
+.coach small{display:block;font:500 12px/1.2 Inter,sans-serif;color:#45424c}
+.coach .bars{display:flex;align-items:center;gap:3px;height:22px}
+.coach .bars i{display:block;width:4px;height:4px;border-radius:2px;background:var(--teal)}
 .load{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font:500 15px Inter,sans-serif}
 .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 button,.file{font:700 16px "Inter Tight",sans-serif;min-height:46px;padding:0 20px;border:3px solid var(--ink);border-radius:6px;background:var(--teal);color:#fff;box-shadow:3px 3px 0 var(--ink);cursor:pointer}
@@ -44,6 +49,7 @@ button.alt{background:var(--cream);color:var(--ink)}
     <div class="load" id="load">Loading Dale…</div>
     <div class="cap" id="cap">Dale Kowalski<small>Tax partner, small Ohio firm</small></div>
     <div class="bubble" id="bubble"></div>
+    <div class="coach" id="coach" aria-live="polite"><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span>Coach<small>Narrator voice</small></span></div>
   </div>
   <div class="bar">
     <button id="go" disabled>Start practice</button>
@@ -409,7 +415,11 @@ function updateMouth(tClock, dt) {
   const e = visemeAt(tClock);
   const usingText = tClock - lastAlignAt < 15000 && timeline.length > 0;
   for (const k of KEYS) mtarget[k] = 0;
-  if (usingText) {
+  const coachTalking = !!conv && persona === 'coach';
+  if (coachTalking) {
+    // the coach is an off-screen narrator: Dale listens with his mouth closed, the coach badge shows the voice
+    coachBars.forEach((b, i) => { b.style.height = (4 + 18 * Math.min(1, level * (1.4 - 0.25 * Math.abs(i - 2)) * (0.75 + 0.25 * Math.sin(tClock / 90 + i * 1.7)))) + 'px'; });
+  } else if (usingText) {
     const pose = e ? (V[e.v] || {}) : {};
     // loudness scales how far the jaw opens (emphasis), within limits
     const loud = Math.min(1.25, 0.45 + level * 1.3);
@@ -467,7 +477,11 @@ const PERSONAS = {
   hurried:  ['Jess Park', 'Staff accountant (Dale stands in)'],
   coach:    ['Coach', 'Feedback on your booth conversation'],
 };
+let persona = 'coach';
+const coachEl = document.getElementById('coach'), coachBars = [...coachEl.querySelectorAll('i')];
+function showCoach() { coachEl.classList.toggle('on', !!conv && persona === 'coach'); }
 function setPersona(p) {
+  persona = PERSONAS[p] ? p : 'tax'; showCoach();
   const [n, r] = PERSONAS[p] || PERSONAS.tax;
   cap.textContent = n; const sm = document.createElement('small'); sm.textContent = r; cap.append(sm);
 }
@@ -485,8 +499,8 @@ goBtn.addEventListener('click', async () => {
       agentId: AGENT_ID,
       connectionType: 'websocket',
       clientTools: { set_persona: ({ persona }) => { setPersona(persona); return 'ok'; } },
-      onConnect: () => { statusEl.textContent = 'Connected. Say hello to the booth.'; goBtn.textContent = 'End practice'; goBtn.classList.add('stop'); goBtn.disabled = false; },
-      onDisconnect: () => { conv = null; statusEl.textContent = 'Practice ended.'; goBtn.textContent = 'Start practice'; goBtn.classList.remove('stop'); goBtn.disabled = false; bubble.classList.remove('on'); },
+      onConnect: () => { persona = 'coach'; showCoach(); statusEl.textContent = 'Connected. Say hello to the booth.'; goBtn.textContent = 'End practice'; goBtn.classList.add('stop'); goBtn.disabled = false; },
+      onDisconnect: () => { conv = null; statusEl.textContent = 'Practice ended.'; goBtn.textContent = 'Start practice'; goBtn.classList.remove('stop'); goBtn.disabled = false; bubble.classList.remove('on'); persona = 'coach'; showCoach(); },
       onError: (m) => { statusEl.textContent = 'Error: ' + (typeof m === 'string' ? m : 'connection problem'); },
       onModeChange: ({ mode }) => { speaking = mode === 'speaking'; statusEl.textContent = speaking ? 'Speaking…' : 'Listening…'; },
       onAudioAlignmentPlayback: ({ alignment }) => {
@@ -554,7 +568,7 @@ $('file').addEventListener('change', async (ev) => {
 // offline stepping for recording test clips
 async function recordPrep() { lineEnv = await loadLine(); manualClock = 0; startLine(0); }
 function recordStep(ms) { manualClock += ms; step(performance.now(), ms / 1000); }
-window.__dale = { face, setPersona, rig, recordPrep, recordStep, tl: () => timeline };
+window.__dale = { face, setPersona, rig, recordPrep, recordStep, tl: () => timeline, fakeConv: (on) => { conv = on ? { getOutputVolume: () => 0.5, getOutputByteFrequencyData: () => new Uint8Array(64).fill(90) } : null; showCoach(); } };
 }
 </script>
 </body>
