@@ -244,7 +244,12 @@ const V = {
   SH:  { jawOpen: 0.20, mouthRound: 0.55 },      // sh, ch, j
   MBP: { mouthPress: 1.0 },                      // lips closed and pressed
   FV:  { jawOpen: 0.10, mouthFV: 1.0 },          // lower lip tucked
-  TT:  { jawOpen: 0.28, mouthWide: 0.25 },       // t d n s l z k g th
+  TT:  { jawOpen: 0.28, mouthWide: 0.25 },       // th
+  // soft consonants: small in-between shapes so the mouth isn't stuck on the vowel
+  DN:  { jawOpen: 0.22, mouthWide: 0.30 },       // t d n l
+  SS:  { jawOpen: 0.12, mouthWide: 0.45 },       // s z c(soft) x
+  RR:  { jawOpen: 0.20, mouthRound: 0.40 },      // r
+  KK:  { jawOpen: 0.34, mouthWide: 0.10 },       // k g c(hard) q
 };
 const KEYS = ['jawOpen', 'mouthWide', 'mouthRound', 'mouthPress', 'mouthFV'];
 const CLOSERS = new Set(['MBP', 'FV']);
@@ -278,7 +283,11 @@ function textToVisemes(word) {
     if (c === 'i' || (c === 'y' && i > 0)) { out.push([i, 1, 'EE']); continue; }
     if (c === 'e') { out.push([i, 1, 'EE']); continue; }
     if (c === 'u') { out.push([i, 1, 'AH']); continue; }
-    // hidden consonant: no key
+    if ('tdnl'.includes(c)) { if (c === n) i++; out.push([i, 1, 'DN']); continue; }
+    if ('szx'.includes(c) || (c === 'c' && 'eiy'.includes(n))) { if (c === n) i++; out.push([i, 1, 'SS']); continue; }
+    if (c === 'r') { if (c === n) i++; out.push([i, 1, 'RR']); continue; }
+    if ('kgc'.includes(c)) { if (c === n || (c === 'c' && n === 'k')) i++; out.push([i, 1, 'KK']); continue; }
+    // h and other letters: no key, the mouth carries through
   }
   if (!out.length) out.push([0, w.length, 'TT']);
   return out;
@@ -344,7 +353,8 @@ function addAlignment(chars, starts, durs, clockNow) {
   const kept = [];
   for (const e of merged) {
     const p = kept[kept.length - 1];
-    const short = e.t1 - e.t0 < MIN_HOLD && e.v !== 'rest' && !CLOSERS.has(e.v);
+    const SOFT = e.v === 'DN' || e.v === 'SS' || e.v === 'RR' || e.v === 'KK';
+    const short = e.t1 - e.t0 < (SOFT ? 60 : MIN_HOLD) && e.v !== 'rest' && !CLOSERS.has(e.v);
     if (short && p && p.v !== 'rest') { p.t1 = e.t1; continue; }
     if (p && p.v === e.v) { p.t1 = Math.max(p.t1, e.t1); continue; }
     kept.push(e);
