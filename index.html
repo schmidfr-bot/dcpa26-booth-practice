@@ -290,21 +290,27 @@ let timeline = [];
 let lastAlignAt = -1e9;
 function addAlignment(chars, starts, durs, clockNow) {
   // group characters into words so spelling rules see whole words
-  let text = chars.join('');
-  const spoken = SPOKEN.reduce((s, [re, rep]) => s.replace(re, rep), text);
-  // if a spell-out changed the text, spread the spoken letters over the same time span
-  let cs = chars, st = starts, du = durs;
-  if (spoken !== text) {
-    const tot0 = starts[0], tot1 = starts[starts.length - 1] + durs[durs.length - 1];
-    cs = spoken.split(''); const step = (tot1 - tot0) / cs.length;
-    st = cs.map((_, i) => tot0 + i * step); du = cs.map(() => step);
+  // spell-outs (CPA.com -> "see pee ay dot com") are spread over that word's own time only
+  const cs = [], st = [], du = [];
+  let q = 0;
+  while (q < chars.length) {
+    if (/\s/.test(chars[q])) { cs.push(chars[q]); st.push(starts[q]); du.push(durs[q]); q++; continue; }
+    let r = q; while (r < chars.length && !/\s/.test(chars[r])) r++;
+    const tok = chars.slice(q, r).join('');
+    const spoken = SPOKEN.reduce((x, [re, rep]) => x.replace(re, rep), tok);
+    if (spoken === tok) { for (let m = q; m < r; m++) { cs.push(chars[m]); st.push(starts[m]); du.push(durs[m]); } }
+    else {
+      const t0 = starts[q], t1 = starts[r - 1] + durs[r - 1], stp = (t1 - t0) / spoken.length;
+      for (let m = 0; m < spoken.length; m++) { cs.push(spoken[m]); st.push(t0 + m * stp); du.push(stp); }
+    }
+    q = r;
   }
   let i = 0;
   while (i < cs.length) {
     if (!/[A-Za-z']/.test(cs[i])) {
       const isStop = /[.?!,;:]/.test(cs[i]);
-      if (!isStop && du[i] < 90) { i++; continue; }      // words run together: no closing between them
-      timeline.push({ t0: clockNow + st[i] - LEAD_MS, t1: clockNow + st[i] + du[i] + (isStop ? 120 : 0) - LEAD_MS, v: 'rest' });
+      if (!isStop && du[i] < 120) { i++; continue; }      // words run together: no closing between them
+      timeline.push({ t0: clockNow + st[i] - LEAD_MS - (isStop ? 40 : 0), t1: clockNow + st[i] + du[i] + (isStop ? 120 : 0) - LEAD_MS, v: 'rest' });
       i++; continue;
     }
     let j = i; while (j < cs.length && /[A-Za-z']/.test(cs[j])) j++;
@@ -328,12 +334,22 @@ function addAlignment(chars, starts, durs, clockNow) {
     merged.push({ ...e });
   }
   for (let n = 0; n + 1 < merged.length; n++)
-    if (merged[n + 1].t0 - merged[n].t1 < 90) merged[n].t1 = merged[n + 1].t0;
+    if (merged[n + 1].t0 - merged[n].t1 < 120) merged[n].t1 = merged[n + 1].t0;
   for (let n = 0; n < merged.length; n++) {
     const e = merged[n];
     if (CLOSERS.has(e.v) && e.t1 - e.t0 < 75) e.t1 = e.t0 + 75;
   }
-  timeline = merged.filter((e, n) => CLOSERS.has(e.v) || e.v === 'rest' || e.t1 - e.t0 >= 55 || n === merged.length - 1);
+  // fewer, longer holds: a shape shorter than MIN_HOLD folds into the one before it
+  const MIN_HOLD = 90;
+  const kept = [];
+  for (const e of merged) {
+    const p = kept[kept.length - 1];
+    const short = e.t1 - e.t0 < MIN_HOLD && e.v !== 'rest' && !CLOSERS.has(e.v);
+    if (short && p && p.v !== 'rest') { p.t1 = e.t1; continue; }
+    if (p && p.v === e.v) { p.t1 = Math.max(p.t1, e.t1); continue; }
+    kept.push(e);
+  }
+  timeline = kept;
   lastAlignAt = clockNow;
 }
 function visemeAt(t) {
@@ -384,7 +400,7 @@ function updateMouth(tClock, dt) {
     // loudness scales how far the jaw opens (emphasis), within limits
     const loud = Math.min(1.25, 0.45 + level * 1.3);
     for (const k in pose) mtarget[k] = k === 'jawOpen' ? pose[k] * loud : pose[k];
-    if ((!e || e.v === 'rest') && level > 0.3) mtarget.jawOpen = 0.12;
+    // rest means rest: mouth closes and stays closed through the pause
   } else if (level > 0.04) {
     // fallback when no text timing arrives: loudness + tone, with gentle variation
     cen += (readCentroid() - cen) * (1 - Math.exp(-dt * 8));
@@ -397,9 +413,10 @@ function updateMouth(tClock, dt) {
   // ease toward the target: closures snap in fast, openings ease, releases relax
   for (const k of KEYS) {
     const cur = face[k], tgt = mtarget[k];
-    let rate = tgt > cur ? 20 : 13;
-    if ((k === 'mouthPress' || k === 'mouthFV') && tgt > cur) rate = 40;
-    if (k === 'jawOpen' && (mtarget.mouthPress > 0.5 || mtarget.mouthFV > 0.5)) rate = 34;
+    let rate = tgt > cur ? 14 : 11;
+    if ((k === 'mouthPress' || k === 'mouthFV') && tgt > cur) rate = 28;
+    if (k === 'jawOpen' && (mtarget.mouthPress > 0.5 || mtarget.mouthFV > 0.5)) rate = 24;
+    if (e && e.v === 'rest' && tgt < cur) rate = 16;   // settle into pauses promptly
     face[k] = cur + (tgt - cur) * (1 - Math.exp(-dt * rate));
   }
 }
@@ -523,7 +540,7 @@ $('file').addEventListener('change', async (ev) => {
 // offline stepping for recording test clips
 async function recordPrep() { lineEnv = await loadLine(); manualClock = 0; startLine(0); }
 function recordStep(ms) { manualClock += ms; step(performance.now(), ms / 1000); }
-window.__dale = { face, setPersona, rig, recordPrep, recordStep };
+window.__dale = { face, setPersona, rig, recordPrep, recordStep, tl: () => timeline };
 }
 </script>
 </body>
