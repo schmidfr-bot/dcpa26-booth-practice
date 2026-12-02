@@ -417,7 +417,7 @@ function updateMouth(tClock, dt) {
   const e = visemeAt(tClock);
   const usingText = tClock - lastAlignAt < 15000 && timeline.length > 0;
   for (const k of KEYS) mtarget[k] = 0;
-  const coachTalking = (live || !!conv) && persona === 'coach';
+  const coachTalking = (live || !!conv) && speaker === 'coach';
   if (coachTalking) {
     // the coach is an off-screen narrator: Dale listens with his mouth closed, the coach badge shows the voice
     coachBars.forEach((b, i) => { b.style.height = (4 + 18 * Math.min(1, level * (1.4 - 0.25 * Math.abs(i - 2)) * (0.75 + 0.25 * Math.sin(tClock / 90 + i * 1.7)))) + 'px'; });
@@ -489,8 +489,35 @@ const PERSONAS = {
   coach:    ['Coach', 'Feedback on your booth conversation'],
 };
 let persona = 'coach', live = false;
+// Who is actually talking right now, worked out from the words being played.
+// Attendee lines arrive wrapped in voice tags (<Paul>...</Paul>); coach lines have none.
+let speaker = 'coach';
+const SEGS = [];               // recent text segments: { t: normalized text, attendee: bool }
+const norm = (x) => x.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+function addSegments(message) {
+  const re = /<([A-Za-z][\w-]*)>([\s\S]*?)<\/\1>/g;
+  let last = 0, m;
+  const push = (txt, attendee) => { const t = norm(txt); if (t.length > 1) SEGS.push({ t, attendee }); };
+  while ((m = re.exec(message))) { push(message.slice(last, m.index), false); push(m[2], true); last = re.lastIndex; }
+  push(message.slice(last), false);
+  while (SEGS.length > 30) SEGS.shift();
+}
+let segPos = 0;
+function speakerFromAudio(chars) {
+  const k = norm(chars.join(''));
+  if (k.length < 6) return;                         // too short to match reliably
+  const probe = k.slice(0, 24);
+  const from = Math.max(0, Math.min(segPos, SEGS.length - 1));
+  let hit = -1;
+  for (let i = from; i < SEGS.length; i++) if (SEGS[i].t.includes(probe)) { hit = i; break; }
+  if (hit < 0) for (let i = 0; i < from; i++) if (SEGS[i].t.includes(probe)) { hit = i; break; }
+  if (hit < 0) return;
+  segPos = hit;
+  const next = SEGS[hit].attendee ? 'attendee' : 'coach';
+  if (next !== speaker) { speaker = next; if (next === 'coach') timeline = []; showCoach(); }
+}
 const coachEl = document.getElementById('coach'), coachBars = [...coachEl.querySelectorAll('i')];
-function showCoach() { coachEl.classList.toggle('on', (live || !!conv) && persona === 'coach'); }
+function showCoach() { coachEl.classList.toggle('on', (live || !!conv) && speaker === 'coach'); }
 function setPersona(p) {
   persona = PERSONAS[p] ? p : 'tax'; showCoach();
   const [n, r] = PERSONAS[p] || PERSONAS.tax;
@@ -515,16 +542,18 @@ goBtn.addEventListener('click', async () => {
       dynamicVariables: { round_order: ATTENDEES.join(', ') },
       connectionType: 'websocket',
       clientTools: { set_persona: ({ persona }) => { setPersona(persona); return 'ok'; } },
-      onConnect: () => { live = true; persona = 'coach'; showCoach(); statusEl.textContent = 'Connected. Say hello to the booth.'; goBtn.textContent = 'End practice'; goBtn.classList.add('stop'); goBtn.disabled = false; },
-      onDisconnect: () => { conv = null; statusEl.textContent = 'Practice ended.'; goBtn.textContent = 'Start practice'; goBtn.classList.remove('stop'); goBtn.disabled = false; bubble.classList.remove('on'); live = false; persona = 'coach'; showCoach(); },
+      onConnect: () => { live = true; persona = 'coach'; speaker = 'coach'; SEGS.length = 0; segPos = 0; showCoach(); statusEl.textContent = 'Connected. Say hello to the booth.'; goBtn.textContent = 'End practice'; goBtn.classList.add('stop'); goBtn.disabled = false; },
+      onDisconnect: () => { conv = null; statusEl.textContent = 'Practice ended.'; goBtn.textContent = 'Start practice'; goBtn.classList.remove('stop'); goBtn.disabled = false; bubble.classList.remove('on'); live = false; persona = 'coach'; speaker = 'coach'; showCoach(); },
       onError: (m) => { statusEl.textContent = 'Error: ' + (typeof m === 'string' ? m : 'connection problem'); },
       onModeChange: ({ mode }) => { speaking = mode === 'speaking'; statusEl.textContent = speaking ? 'Speaking…' : 'Listening…'; },
       onAudioAlignmentPlayback: ({ alignment }) => {
-        if (alignment?.chars?.length) addAlignment(alignment.chars, alignment.char_start_times_ms, alignment.char_durations_ms, performance.now());
+        if (alignment?.chars?.length) speakerFromAudio(alignment.chars);
+        if (alignment?.chars?.length && speaker !== 'coach') addAlignment(alignment.chars, alignment.char_start_times_ms, alignment.char_durations_ms, performance.now());
       },
       onInterruption: () => { timeline = []; },
       onMessage: ({ source, message }) => {
         if (source === 'ai' && message) {
+          addSegments(message);
           // strip voice tags like <Paul>...</Paul> so the attendee's name never shows on screen
           const clean = message.replace(/<\/?[A-Za-z][\w-]*>/g, '').replace(/\s+/g, ' ').trim();
           if (clean) { bubble.textContent = clean; bubble.classList.add('on'); }
@@ -588,7 +617,7 @@ $('file').addEventListener('change', async (ev) => {
 // offline stepping for recording test clips
 async function recordPrep() { lineEnv = await loadLine(); manualClock = 0; startLine(0); }
 function recordStep(ms) { manualClock += ms; step(performance.now(), ms / 1000); }
-window.__dale = { face, setPersona, rig, recordPrep, recordStep, tl: () => timeline, fakeConv: (on) => { conv = on ? { getOutputVolume: () => 0.5, getOutputByteFrequencyData: () => new Uint8Array(64).fill(90) } : null; showCoach(); } };
+window.__dale = { face, setPersona, addSegments, speakerFromAudio, getSpeaker: () => speaker, rig, recordPrep, recordStep, tl: () => timeline, fakeConv: (on) => { conv = on ? { getOutputVolume: () => 0.5, getOutputByteFrequencyData: () => new Uint8Array(64).fill(90) } : null; showCoach(); } };
 }
 </script>
 </body>
