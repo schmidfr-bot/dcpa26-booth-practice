@@ -533,8 +533,9 @@ goBtn.addEventListener('click', async () => {
   goBtn.disabled = true; statusEl.textContent = 'Connecting…'; live = true; persona = 'coach'; showCoach();
   try {
     await navigator.mediaDevices.getUserMedia({ audio: true });
-    // shuffle all nine attendees for this session (Fisher-Yates), so every run starts somewhere different
-    const ATTENDEES = ['audit_lead', 'ops', 'talent', 'tax', 'audit', 'cas', 'managing', 'vendor', 'hurried'];
+    // shuffle the active attendees for this session (Fisher-Yates), so every run starts somewhere different
+    // 'audit' (Linda) and 'hurried' (Jess) are paused until a female character is drawn; add them back here then
+    const ATTENDEES = ['audit_lead', 'ops', 'talent', 'tax', 'cas', 'managing', 'vendor'];
     for (let i = ATTENDEES.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ATTENDEES[i], ATTENDEES[j]] = [ATTENDEES[j], ATTENDEES[i]]; }
     ATTENDEES.splice(ATTENDEES.indexOf('tax'), 1); ATTENDEES.push('tax');   // the tired 6-person-firm tax partner always comes last
     conv = await Conversation.startSession({
