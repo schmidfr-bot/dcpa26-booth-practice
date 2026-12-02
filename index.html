@@ -29,6 +29,7 @@ button,.file{font:700 16px "Inter Tight",sans-serif;min-height:46px;padding:0 20
 button:focus-visible,.file:focus-within{outline:3px solid var(--cream);outline-offset:2px}
 button:disabled{opacity:.6;cursor:default}
 button.stop{background:#a2353f}
+button.alt{background:var(--cream);color:var(--ink)}
 .file{background:var(--cream);color:var(--ink);display:inline-flex;align-items:center}
 .file input{position:absolute;width:1px;height:1px;opacity:0}
 .status{color:var(--muted);font-size:14px;flex:1 1 180px}
@@ -46,6 +47,7 @@ button.stop{background:#a2353f}
   </div>
   <div class="bar">
     <button id="go" disabled>Start practice</button>
+    <button id="line" class="alt">Hear a test line</button>
     <label class="file">Lip-sync test with an audio file<input type="file" id="file" accept="audio/*"></label>
     <span class="status" id="status">Getting ready…</span>
   </div>
@@ -218,7 +220,7 @@ gltf.scene.position.sub(neckPivot); rig.position.copy(neckPivot);
 resize();
 
 // ---------- face controls ----------
-const face = { jawOpen: 0, mouthWide: 0, mouthRound: 0, blink: 0 };
+const face = { jawOpen: 0, mouthWide: 0, mouthRound: 0, mouthPress: 0, mouthFV: 0, blink: 0 };
 function applyFace() {
   for (const m of morphMeshes) {
     const d = m.morphTargetDictionary, inf = m.morphTargetInfluences;
@@ -227,35 +229,171 @@ function applyFace() {
 }
 let nextBlink = performance.now() + 1500, blinkStart = -1;
 
-// ---------- audio → mouth ----------
-let conv = null, testSrc = null, testAnalyser = null, testCtx = null;
-let level = 0, centroid = 0;
-function readAudio() {
-  let data = null, vol = 0;
-  if (conv) { try { data = conv.getOutputByteFrequencyData(); vol = conv.getOutputVolume(); } catch (e) {} }
-  else if (testAnalyser) {
-    data = new Uint8Array(testAnalyser.frequencyBinCount); testAnalyser.getByteFrequencyData(data);
-    let s = 0; for (let i = 0; i < data.length; i++) s += data[i]; vol = s / data.length / 255 * 2.2;
+// ---------- lip sync: text-timed mouth shapes (visemes) + voice loudness ----------
+// Mouth poses built from the shape keys. Values are the pose at full strength.
+const V = {
+  rest: {},
+  AA:  { jawOpen: 1.0 },                         // ah, a
+  AH:  { jawOpen: 0.55 },                        // short u, schwa, most consonants
+  EE:  { jawOpen: 0.40, mouthWide: 0.9 },        // ee, i, y, e
+  OO:  { jawOpen: 0.55, mouthRound: 1.0 },       // o, oo, ou
+  WW:  { jawOpen: 0.10, mouthRound: 1.0 },       // w, q
+  SH:  { jawOpen: 0.20, mouthRound: 0.55 },      // sh, ch, j
+  MBP: { mouthPress: 1.0 },                      // lips closed and pressed
+  FV:  { jawOpen: 0.10, mouthFV: 1.0 },          // lower lip tucked
+  TT:  { jawOpen: 0.28, mouthWide: 0.25 },       // t d n s l z k g th
+};
+const KEYS = ['jawOpen', 'mouthWide', 'mouthRound', 'mouthPress', 'mouthFV'];
+const CLOSERS = new Set(['MBP', 'FV']);
+// Spell-outs so acronyms move the mouth the way they are spoken
+const SPOKEN = [[/\bCPA\.com\b/gi, 'see pee ay dot com'], [/\bCPA\b/g, 'see pee ay'], [/\bDCPA26\b/gi, 'dee see pee ay twenty six'], [/\bCAS\b/g, 'kass']];
+
+// letters -> visemes (simple English spelling rules; good enough for a stylized face)
+function textToVisemes(word) {
+  const w = word.toLowerCase(); const out = [];
+  for (let i = 0; i < w.length; i++) {
+    const c = w[i], n = w[i + 1] || '', two = c + n;
+    if (!/[a-z]/.test(c)) { out.push([i, 1, 'rest']); continue; }
+    if (two === 'th') { out.push([i, 2, 'TT']); i++; continue; }
+    if (two === 'sh' || two === 'ch') { out.push([i, 2, 'SH']); i++; continue; }
+    if (two === 'ph') { out.push([i, 2, 'FV']); i++; continue; }
+    if (two === 'oo' || two === 'ou' || two === 'ow') { out.push([i, 2, 'OO']); i++; continue; }
+    if (two === 'ee' || two === 'ea') { out.push([i, 2, 'EE']); i++; continue; }
+    if ('mbp'.includes(c)) { out.push([i, 1, 'MBP']); continue; }
+    if ('fv'.includes(c)) { out.push([i, 1, 'FV']); continue; }
+    if ('wq'.includes(c)) { out.push([i, 1, 'WW']); continue; }
+    if (c === 'j') { out.push([i, 1, 'SH']); continue; }
+    if (c === 'o') { out.push([i, 1, 'OO']); continue; }
+    if (c === 'a') { out.push([i, 1, 'AA']); continue; }
+    if (c === 'i' || c === 'y') { out.push([i, 1, 'EE']); continue; }
+    if (c === 'e') { out.push([i, 1, (i === w.length - 1 && w.length > 2) ? 'TT' : 'EE']); continue; }
+    if (c === 'u') { out.push([i, 1, 'AH']); continue; }
+    out.push([i, 1, 'TT']);
   }
-  if (!data || !data.length) return [0, 0];
-  let tot = 0, wsum = 0; const n = Math.floor(data.length * 0.5);
-  for (let i = 2; i < n; i++) { tot += data[i]; wsum += data[i] * i; }
-  return [Math.min(1, vol), tot > 0 ? wsum / tot / n : 0];
+  return out;
+}
+
+// Timeline of {t0, t1, v} in "lip clock" milliseconds
+const LEAD_MS = 60;          // mouth moves slightly before the sound
+let timeline = [];
+let lastAlignAt = -1e9;
+function addAlignment(chars, starts, durs, clockNow) {
+  // group characters into words so spelling rules see whole words
+  let text = chars.join('');
+  const spoken = SPOKEN.reduce((s, [re, rep]) => s.replace(re, rep), text);
+  // if a spell-out changed the text, spread the spoken letters over the same time span
+  let cs = chars, st = starts, du = durs;
+  if (spoken !== text) {
+    const tot0 = starts[0], tot1 = starts[starts.length - 1] + durs[durs.length - 1];
+    cs = spoken.split(''); const step = (tot1 - tot0) / cs.length;
+    st = cs.map((_, i) => tot0 + i * step); du = cs.map(() => step);
+  }
+  let i = 0;
+  while (i < cs.length) {
+    if (!/[A-Za-z']/.test(cs[i])) {
+      const isStop = /[.?!,;:]/.test(cs[i]);
+      timeline.push({ t0: clockNow + st[i] - LEAD_MS, t1: clockNow + st[i] + du[i] + (isStop ? 120 : 0) - LEAD_MS, v: 'rest' });
+      i++; continue;
+    }
+    let j = i; while (j < cs.length && /[A-Za-z']/.test(cs[j])) j++;
+    const word = cs.slice(i, j).join('').replace(/'/g, '');
+    const vis = textToVisemes(word);
+    let k = i;
+    for (const [off, len, v] of vis) {
+      const a = i + off, b = Math.min(j - 1, a + len - 1);
+      timeline.push({ t0: clockNow + st[a] - LEAD_MS, t1: clockNow + st[b] + du[b] - LEAD_MS, v });
+      k = b + 1;
+    }
+    i = j;
+  }
+  // animator rules: merge repeats, give closures a minimum hold, drop flickers
+  timeline.sort((a, b) => a.t0 - b.t0);
+  const merged = [];
+  for (const e of timeline) {
+    const p = merged[merged.length - 1];
+    if (p && p.v === e.v && e.t0 - p.t1 < 30) { p.t1 = Math.max(p.t1, e.t1); continue; }
+    merged.push({ ...e });
+  }
+  for (let n = 0; n < merged.length; n++) {
+    const e = merged[n];
+    if (CLOSERS.has(e.v) && e.t1 - e.t0 < 75) e.t1 = e.t0 + 75;
+  }
+  timeline = merged.filter((e, n) => CLOSERS.has(e.v) || e.v === 'rest' || e.t1 - e.t0 >= 40 || n === merged.length - 1);
+  lastAlignAt = clockNow;
+}
+function visemeAt(t) {
+  // drop old events
+  while (timeline.length && timeline[0].t1 < t - 400) timeline.shift();
+  let cur = null;
+  for (const e of timeline) { if (e.t0 <= t && t < e.t1) cur = e; if (e.t0 > t) break; }
+  return cur;
+}
+
+// ---------- audio sources ----------
+let conv = null, testSrc = null, testAnalyser = null, testCtx = null;
+let lineEnv = null, lineStart = 0;          // test line: loudness envelope + start time
+function readLevel(tClock) {
+  if (lineEnv) {
+    const i = Math.floor((tClock - lineStart) / 10);
+    return i >= 0 && i < lineEnv.length ? lineEnv[i] : 0;
+  }
+  if (conv) { try { return Math.min(1, conv.getOutputVolume() * 1.6); } catch (e) { return 0; } }
+  if (testAnalyser) {
+    const d = new Uint8Array(testAnalyser.fftSize); testAnalyser.getByteTimeDomainData(d);
+    let s = 0; for (let i = 0; i < d.length; i++) { const x = (d[i] - 128) / 128; s += x * x; }
+    return Math.min(1, Math.sqrt(s / d.length) * 5);
+  }
+  return 0;
+}
+function readCentroid() {
+  let data = null;
+  if (conv) { try { data = conv.getOutputByteFrequencyData(); } catch (e) {} }
+  else if (testAnalyser) { data = new Uint8Array(testAnalyser.frequencyBinCount); testAnalyser.getByteFrequencyData(data); }
+  if (!data || !data.length) return 0.2;
+  let tot = 0, ws = 0; const n = Math.floor(data.length * 0.5);
+  for (let i = 2; i < n; i++) { tot += data[i]; ws += data[i] * i; }
+  return tot > 0 ? ws / tot / n : 0.2;
+}
+
+// ---------- mouth solver ----------
+const mtarget = Object.fromEntries(KEYS.map(k => [k, 0]));
+let level = 0, cen = 0.2, fbPhase = 0;
+function updateMouth(tClock, dt) {
+  const raw = readLevel(tClock);
+  level += (raw - level) * (1 - Math.exp(-dt * (raw > level ? 30 : 12)));
+  const e = visemeAt(tClock);
+  const usingText = e && tClock - lastAlignAt < 15000;
+  for (const k of KEYS) mtarget[k] = 0;
+  if (usingText) {
+    const pose = V[e.v] || {};
+    // loudness scales how far the jaw opens (emphasis), within limits
+    const loud = Math.min(1.3, 0.75 + level * 1.0);
+    for (const k in pose) mtarget[k] = k === 'jawOpen' ? pose[k] * loud : pose[k];
+    if (e.v === 'rest' && level > 0.25) mtarget.jawOpen = 0.15;
+  } else if (level > 0.04) {
+    // fallback when no text timing arrives: loudness + tone, with gentle variation
+    cen += (readCentroid() - cen) * (1 - Math.exp(-dt * 8));
+    fbPhase += dt * (6 + 4 * level);
+    const open = Math.min(1, (level - 0.04) * 2.4) * (0.75 + 0.25 * Math.sin(fbPhase));
+    mtarget.jawOpen = open;
+    mtarget.mouthWide = Math.max(0, Math.min(0.8, (cen - 0.22) * 4)) * open;
+    mtarget.mouthRound = Math.max(0, Math.min(0.9, (0.16 - cen) * 6)) * open;
+  }
+  // ease toward the target: closures snap in fast, openings ease, releases relax
+  for (const k of KEYS) {
+    const cur = face[k], tgt = mtarget[k];
+    let rate = tgt > cur ? 26 : 16;
+    if ((k === 'mouthPress' || k === 'mouthFV') && tgt > cur) rate = 40;
+    if (k === 'jawOpen' && (mtarget.mouthPress > 0.5 || mtarget.mouthFV > 0.5)) rate = 34;
+    face[k] = cur + (tgt - cur) * (1 - Math.exp(-dt * rate));
+  }
 }
 
 // ---------- animation loop ----------
-let last = performance.now(), speaking = false;
-function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  const [vol, cen] = readAudio();
-  const k = vol > level ? 1 - Math.exp(-dt * 28) : 1 - Math.exp(-dt * 12);
-  level += (vol - level) * k; centroid += (cen - centroid) * (1 - Math.exp(-dt * 10));
-  const open = Math.max(0, Math.min(1, (level - 0.03) * 3.2));
-  const flutter = open > 0.05 ? 0.12 * Math.sin(now / 55) * open : 0;   // syllable chatter
-  face.jawOpen = Math.max(0, Math.min(1, open + flutter));
-  face.mouthWide = Math.max(0, Math.min(1, (centroid - 0.22) * 4)) * open;
-  face.mouthRound = Math.max(0, Math.min(1, (0.16 - centroid) * 6)) * open * 0.8;
-  // blinks
+let last = performance.now(), speaking = false, manualClock = null;
+function lipClock() { return manualClock !== null ? manualClock : performance.now(); }
+function step(now, dt) {
+  updateMouth(lipClock(), dt);
   if (now > nextBlink && blinkStart < 0) blinkStart = now;
   if (blinkStart >= 0) {
     const t = (now - blinkStart) / 150;
@@ -264,8 +402,11 @@ function frame(now) {
   }
   if (window.__dale?.hold) Object.assign(face, window.__dale.hold);
   applyFace();
-  // head stays still for now; only the mouth and eyelids move
   renderer.render(scene, camera);
+}
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (manualClock === null) step(now, dt);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -302,6 +443,10 @@ goBtn.addEventListener('click', async () => {
       onDisconnect: () => { conv = null; statusEl.textContent = 'Practice ended.'; goBtn.textContent = 'Start practice'; goBtn.classList.remove('stop'); goBtn.disabled = false; bubble.classList.remove('on'); },
       onError: (m) => { statusEl.textContent = 'Error: ' + (typeof m === 'string' ? m : 'connection problem'); },
       onModeChange: ({ mode }) => { speaking = mode === 'speaking'; statusEl.textContent = speaking ? 'Speaking…' : 'Listening…'; },
+      onAudioAlignmentPlayback: ({ alignment }) => {
+        if (alignment?.chars?.length) addAlignment(alignment.chars, alignment.char_start_times_ms, alignment.char_durations_ms, performance.now());
+      },
+      onInterruption: () => { timeline = []; },
       onMessage: ({ source, message }) => {
         if (source === 'ai' && message) { bubble.textContent = message; bubble.classList.add('on'); }
       },
@@ -312,8 +457,41 @@ goBtn.addEventListener('click', async () => {
   }
 });
 
-// ---------- lip-sync test with a local audio file ----------
-function stopTest() { try { testSrc?.stop?.(); } catch (e) {} testSrc = null; testAnalyser = null; }
+// ---------- built-in test line (Dale's voice + word timings from ElevenLabs) ----------
+const TEST_WORDS = [["Look,", 0.0, 0.337], ["I've", 0.36, 0.522], ["been", 0.546, 0.673], ["doing", 0.708, 0.894], ["taxes", 0.952, 1.312], ["for", 1.358, 1.474], ["thirty", 1.591, 1.904], ["years.", 1.95, 2.368], ["Every", 2.485, 2.74], ["booth", 2.81, 3.065], ["here", 3.1, 3.251], ["promises", 3.309, 3.727], ["me", 3.785, 3.878], ["more", 3.947, 4.145], ["time.", 4.191, 4.725], ["So", 5.166, 5.341], ["what", 5.399, 5.55], ["exactly", 5.596, 5.991], ["does", 6.037, 6.211], ["CPA.com", 6.269, 7.465], ["do", 7.535, 7.639], ["for", 7.709, 7.837], ["a", 7.895, 7.918], ["firm", 7.976, 8.22], ["my", 8.336, 8.487], ["size?", 8.568, 9.334]];
+function wordsToChars(words) {
+  const chars = [], st = [], du = [];
+  words.forEach(([w, a, b], wi) => {
+    const step = (b - a) * 1000 / w.length;
+    for (let i = 0; i < w.length; i++) { chars.push(w[i]); st.push(a * 1000 + i * step); du.push(step); }
+    const next = words[wi + 1];
+    if (next) { chars.push(' '); st.push(b * 1000); du.push(Math.max(10, next[1] * 1000 - b * 1000)); }
+  });
+  return [chars, st, du];
+}
+let lineBuf = null;
+async function loadLine() {
+  testCtx = testCtx || new AudioContext();
+  if (!lineBuf) lineBuf = await testCtx.decodeAudioData(await (await fetch('./dale_test_line.mp3')).arrayBuffer());
+  const ch = lineBuf.getChannelData(0), sr = lineBuf.sampleRate, win = Math.floor(sr / 100);
+  const env = []; let mx = 1e-6;
+  for (let i = 0; i + win <= ch.length; i += win) { let s = 0; for (let j = i; j < i + win; j++) s += ch[j] * ch[j]; const r = Math.sqrt(s / win); env.push(r); mx = Math.max(mx, r); }
+  return env.map(r => Math.min(1, r / mx * 0.9));
+}
+function startLine(clockNow) {
+  const [c, st, du] = wordsToChars(TEST_WORDS);
+  timeline = []; lineStart = clockNow; addAlignment(c, st, du, clockNow);
+}
+$('line').addEventListener('click', async () => {
+  if (conv) { statusEl.textContent = 'End the practice first.'; return; }
+  stopTest(); await (testCtx = testCtx || new AudioContext()).resume();
+  lineEnv = await loadLine();
+  const src = testCtx.createBufferSource(); src.buffer = lineBuf; src.connect(testCtx.destination);
+  src.start(); startLine(performance.now()); testSrc = src; statusEl.textContent = 'Playing Dale test line';
+  src.onended = () => { if (testSrc === src) { stopTest(); statusEl.textContent = 'Test finished.'; } };
+});
+// ---------- lip-sync test with a local audio file (no text, so it uses the loudness fallback) ----------
+function stopTest() { try { testSrc?.stop?.(); } catch (e) {} testSrc = null; testAnalyser = null; lineEnv = null; }
 $('file').addEventListener('change', async (ev) => {
   const f = ev.target.files?.[0]; if (!f) return;
   if (conv) { statusEl.textContent = 'End the practice first.'; return; }
@@ -327,7 +505,10 @@ $('file').addEventListener('change', async (ev) => {
   src.onended = () => { if (testSrc === src) { stopTest(); statusEl.textContent = 'Test finished.'; } };
   ev.target.value = '';
 });
-window.__dale = { face, setPersona, rig };
+// offline stepping for recording test clips
+async function recordPrep() { lineEnv = await loadLine(); manualClock = 0; startLine(0); }
+function recordStep(ms) { manualClock += ms; step(performance.now(), ms / 1000); }
+window.__dale = { face, setPersona, rig, recordPrep, recordStep };
 }
 </script>
 </body>
