@@ -58,7 +58,7 @@ button.alt{background:var(--cream);color:var(--ink)}
     <label class="file">Lip-sync test with an audio file<input type="file" id="file" accept="audio/*"></label>
     <span class="status" id="status">Getting ready…</span>
   </div>
-  <p class="note">Uses your microphone. Demo note: only one attendee character has been drawn so far, so every attendee looks the same on screen. Each one has their own voice, story and needs.</p>
+  <p class="note">Uses your microphone. Demo note: only two attendee characters have been drawn so far, so several attendees share the same look on screen. Each one has their own voice, story and needs.</p>
 </div>
 <script type="module">
 {
@@ -106,6 +106,14 @@ const TOON = {
   Clip_v2:    [[176,180,186],[116,120,128],[72,74,82], .60, .20],
   Badge_v2:   [[244,242,234],[206,204,196],[160,158,150], .20, .05],
   Tie_v3:     [[92,40,46],[60,26,32],[34,14,20], .60, .20],
+  // second character (woman, dark-brown bob, plum top)
+  Skin_Face_F:[[214,160,120],[166,108,76],[108,66,48], .58, .12],
+  HairF:      [[98,64,44],[66,42,30],[40,26,20], .62, .22],
+  HairF_Hi:   [[156,110,76],[112,76,52],[70,46,32], .62, .22],
+  HairF_Lo:   [[74,48,34],[52,34,26],[32,22,18], .62, .22],
+  HairF_Deep: [[46,30,24],[34,22,18],[22,15,13], .62, .22],
+  Brow_F:     [[70,48,36],[48,32,26],[30,20,18], .60, .20],
+  Top_F:      [[126,68,110],[90,46,80],[56,28,52], .60, .20],
 };
 const FLAT = {
   Ink_Line: lin(0.022,0.018,0.022), MouthInside: lin(0.09,0.025,0.03), Teeth: lin(0.78,0.74,0.66),
@@ -200,38 +208,51 @@ function outlineMat(push) {
   });
 }
 
-// ---------- load Dale ----------
+// ---------- load the characters (Dale + the second character) ----------
 const rig = new THREE.Group(); scene.add(rig);
 const morphMeshes = [];
-const gltf = await new GLTFLoader().loadAsync('./dale.glb', e => {
-  if (e.total) $('load').textContent = `Loading… ${Math.round(e.loaded / e.total * 100)}%`;
-});
-const holders = [];
-gltf.scene.traverse(o => { if (o.isMesh) holders.push(o); });
-for (const m of holders) {
-  const mname = m.material?.name || '';
-  const node = m.parent && !m.parent.isScene && m.parent.userData?.outline !== undefined ? m.parent : m;
-  const push = node.userData?.outline || 0;
-  const mode = mname === 'Skin_Face' ? 1 : mname === 'EyeWhite' ? 2 : mname === 'Iris_v14' ? 3 : 0;
-  const hasCol = !!m.geometry.attributes.color && mode === 1;
-  m.material = toonMat(mname, mode, hasCol);
-  if (mode === 3) { m.geometry.computeBoundingSphere(); m.material.uniforms.uIrisC.value.copy(m.geometry.boundingSphere.center); }
-  if (mname === 'Teeth') { m.visible = false; continue; }   // mouth inside stays one flat colour
-  if (m.morphTargetDictionary) morphMeshes.push(m);
-  // clean mouth shape draws over the lip gap; face ink then draws on top of it
-  if (m.name.startsWith('X_MouthShape') || m.parent?.name?.startsWith('X_MouthShape')) { m.renderOrder = 1; m.material.depthWrite = false; m.material.side = THREE.DoubleSide; }
-  if (m.name.startsWith('X_InkLines_Face') || m.parent?.name?.startsWith('X_InkLines_Face')) m.renderOrder = 2;
-  if (push > 0 && mname !== 'MouthInside') {
-    const o = new THREE.Mesh(m.geometry, outlineMat(push));
-    if (m.morphTargetInfluences) o.morphTargetInfluences = m.morphTargetInfluences;
-    o.morphTargetDictionary = m.morphTargetDictionary;
-    m.parent.add(o); o.position.copy(m.position); o.quaternion.copy(m.quaternion); o.scale.copy(m.scale);
-  }
-}
-rig.add(gltf.scene);
-$('load').remove();
 const neckPivot = new THREE.Vector3(0, 1.50, -0.03);
-gltf.scene.position.sub(neckPivot); rig.position.copy(neckPivot);
+const loader = new GLTFLoader();
+const progress = { dale: 0, female: 0 };
+const showProgress = () => { const el = $('load'); if (el) el.textContent = `Loading… ${Math.round((progress.dale + progress.female) / 2 * 100)}%`; };
+function prepModel(gltf) {
+  const holders = [];
+  gltf.scene.traverse(o => { if (o.isMesh) holders.push(o); });
+  for (const m of holders) {
+    const mname = m.material?.name || '';
+    const node = m.parent && !m.parent.isScene && m.parent.userData?.outline !== undefined ? m.parent : m;
+    const push = node.userData?.outline || 0;
+    const mode = mname.startsWith('Skin_Face') ? 1 : mname === 'EyeWhite' ? 2 : mname === 'Iris_v14' ? 3 : 0;
+    const hasCol = !!m.geometry.attributes.color && mode === 1;
+    m.material = toonMat(mname, mode, hasCol);
+    if (mode === 3) { m.geometry.computeBoundingSphere(); m.material.uniforms.uIrisC.value.copy(m.geometry.boundingSphere.center); }
+    if (mname === 'Teeth') { m.visible = false; continue; }   // mouth inside stays one flat colour
+    if (m.morphTargetDictionary) morphMeshes.push(m);
+    // clean mouth shape draws over the lip gap; face ink then draws on top of it
+    if (m.name.startsWith('X_MouthShape') || m.parent?.name?.startsWith('X_MouthShape')) { m.renderOrder = 1; m.material.depthWrite = false; m.material.side = THREE.DoubleSide; }
+    if (m.name.startsWith('X_InkLines_Face') || m.parent?.name?.startsWith('X_InkLines_Face')) m.renderOrder = 2;
+    if (push > 0 && mname !== 'MouthInside') {
+      const o = new THREE.Mesh(m.geometry, outlineMat(push));
+      if (m.morphTargetInfluences) o.morphTargetInfluences = m.morphTargetInfluences;
+      o.morphTargetDictionary = m.morphTargetDictionary;
+      m.parent.add(o); o.position.copy(m.position); o.quaternion.copy(m.quaternion); o.scale.copy(m.scale);
+    }
+  }
+  gltf.scene.position.sub(neckPivot);
+  rig.add(gltf.scene);
+  return gltf.scene;
+}
+const [daleGltf, femGltf] = await Promise.all([
+  loader.loadAsync('./dale.glb', e => { if (e.total) { progress.dale = e.loaded / e.total; showProgress(); } }),
+  loader.loadAsync('./female.glb', e => { if (e.total) { progress.female = e.loaded / e.total; showProgress(); } }),
+]);
+const MODELS = { m: prepModel(daleGltf), f: prepModel(femGltf) };
+// which on-screen character stands in for each persona
+const FEMALE = new Set(['audit', 'hurried']);
+function showModel(which) { MODELS.m.visible = which === 'm'; MODELS.f.visible = which === 'f'; }
+showModel('m');
+$('load').remove();
+rig.position.copy(neckPivot);
 resize();
 
 // ---------- face controls ----------
@@ -481,11 +502,11 @@ const PERSONAS = {
   ops:      ['Rick Delgado', 'COO, 180-person regional firm'],
   talent:   ['Greg Halvorsen', 'Partner in charge of talent, 250-person firm'],
   tax:      ['Dale Kowalski', 'Tax partner, small Ohio firm'],
-  audit:    ['Linda Moreno', 'Audit manager (Dale stands in)'],
+  audit:    ['Linda Moreno', 'Audit manager'],
   cas:      ['Marcus Bell', 'Small firm owner (Dale stands in)'],
   managing: ['Tom Whitfield', 'Managing partner (Dale stands in)'],
   vendor:   ['Kyle Brandt', 'Software vendor (Dale stands in)'],
-  hurried:  ['Jess Park', 'Staff accountant (Dale stands in)'],
+  hurried:  ['Jess Park', 'Staff accountant'],
   coach:    ['Coach', 'Feedback on your booth conversation'],
 };
 let persona = 'coach', live = false;
@@ -528,6 +549,7 @@ function markSeen(p) {
 function setPersona(p) {
   markSeen(p);
   persona = PERSONAS[p] ? p : 'tax'; showCoach();
+  if (p !== 'coach') showModel(FEMALE.has(persona) ? 'f' : 'm');
   const [n, r] = PERSONAS[p] || PERSONAS.tax;
   cap.textContent = n; const sm = document.createElement('small'); sm.textContent = r; cap.append(sm);
 }
@@ -542,8 +564,7 @@ goBtn.addEventListener('click', async () => {
   try {
     await navigator.mediaDevices.getUserMedia({ audio: true });
     // shuffle the active attendees for this session (Fisher-Yates), so every run starts somewhere different
-    // 'audit' (Linda) and 'hurried' (Jess) are paused until a female character is drawn; add them back here then
-    const ATTENDEES = ['audit_lead', 'ops', 'talent', 'tax', 'cas', 'managing', 'vendor'];
+    const ATTENDEES = ['audit_lead', 'ops', 'talent', 'tax', 'audit', 'cas', 'managing', 'vendor', 'hurried'];
     for (let i = ATTENDEES.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ATTENDEES[i], ATTENDEES[j]] = [ATTENDEES[j], ATTENDEES[i]]; }
     { // attendees not met yet come first (in random order), then the ones met longest ago
       const seen = loadSeen();
@@ -551,6 +572,7 @@ goBtn.addEventListener('click', async () => {
       ATTENDEES.sort((a, b) => rank(a) - rank(b));
     }
     ATTENDEES.splice(ATTENDEES.indexOf('tax'), 1); ATTENDEES.push('tax');   // the tired 6-person-firm tax partner always comes last
+    showModel(FEMALE.has(ATTENDEES[0]) ? 'f' : 'm');                       // the first attendee is already standing there during the intro
     conv = await Conversation.startSession({
       agentId: AGENT_ID,
       dynamicVariables: { round_order: ATTENDEES.join(', ') },
@@ -631,7 +653,7 @@ $('file').addEventListener('change', async (ev) => {
 // offline stepping for recording test clips
 async function recordPrep() { lineEnv = await loadLine(); manualClock = 0; startLine(0); }
 function recordStep(ms) { manualClock += ms; step(performance.now(), ms / 1000); }
-window.__dale = { face, setPersona, addSegments, speakerFromAudio, getSpeaker: () => speaker, rig, recordPrep, recordStep, tl: () => timeline, fakeConv: (on) => { conv = on ? { getOutputVolume: () => 0.5, getOutputByteFrequencyData: () => new Uint8Array(64).fill(90) } : null; showCoach(); } };
+window.__dale = { face, setPersona, showModel, addSegments, speakerFromAudio, getSpeaker: () => speaker, rig, recordPrep, recordStep, tl: () => timeline, fakeConv: (on) => { conv = on ? { getOutputVolume: () => 0.5, getOutputByteFrequencyData: () => new Uint8Array(64).fill(90) } : null; showCoach(); } };
 }
 </script>
 </body>
