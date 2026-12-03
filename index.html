@@ -552,15 +552,21 @@ function addSegments(message) {
   while (SEGS.length > 30) SEGS.shift();
 }
 let segPos = 0;
+// when a line's words haven't arrived yet (they often trail the first audio by a second or two),
+// go by who set_persona last put on stage, so the mouth starts with the very first syllable
+function guessSpeaker() {
+  const guess = persona === 'coach' ? 'coach' : 'attendee';
+  if (guess !== speaker) { speaker = guess; if (guess === 'coach') timeline = []; showCoach(); }
+}
 function speakerFromAudio(chars) {
   const k = norm(chars.join(''));
-  if (k.length < 6) return;                         // too short to match reliably
+  if (k.length < 6) { guessSpeaker(); return; }    // too short to match reliably
   const probe = k.slice(0, 24);
   const from = Math.max(0, Math.min(segPos, SEGS.length - 1));
   let hit = -1;
   for (let i = from; i < SEGS.length; i++) if (SEGS[i].t.includes(probe)) { hit = i; break; }
   if (hit < 0) for (let i = 0; i < from; i++) if (SEGS[i].t.includes(probe)) { hit = i; break; }
-  if (hit < 0) return;
+  if (hit < 0) { guessSpeaker(); return; }
   segPos = hit;
   const next = SEGS[hit].attendee ? 'attendee' : 'coach';
   if (next !== speaker) { speaker = next; if (next === 'coach') timeline = []; showCoach(); }
