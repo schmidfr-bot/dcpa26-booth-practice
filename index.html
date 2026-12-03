@@ -29,6 +29,8 @@ body{margin:0;background:var(--panel);color:var(--cream);font:16px/1.5 Inter,sys
 .coach small{display:block;font:500 12px/1.2 Inter,sans-serif;color:#45424c}
 .coach .bars{display:flex;align-items:center;gap:3px;height:22px}
 .coach .bars i{display:block;width:4px;height:4px;border-radius:2px;background:var(--teal)}
+.fade{position:absolute;inset:0;z-index:2;background:var(--bg);opacity:0;pointer-events:none;transition:opacity .25s ease}
+.fade.on{opacity:1}
 .load{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font:500 15px Inter,sans-serif}
 .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 button,.file{font:700 16px "Inter Tight",sans-serif;min-height:46px;padding:0 20px;border:3px solid var(--ink);border-radius:6px;background:var(--teal);color:#fff;box-shadow:3px 3px 0 var(--ink);cursor:pointer}
@@ -41,12 +43,13 @@ button.alt{background:var(--cream);color:var(--ink)}
 .status{color:var(--muted);font-size:14px;flex:1 1 180px}
 .note{color:var(--muted);font-size:13px;margin:0}
 @media(max-width:600px){.panel{min-height:62vh}.cap{font-size:14px}.bubble{left:14px}}
-@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}.fade{transition:none}}
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="panel" id="panel">
+    <div class="fade" id="fade" aria-hidden="true"></div>
     <div class="load" id="load">Loading…</div>
     <div class="cap" id="cap">Dale Kowalski<small>Tax partner, small Ohio firm</small></div>
     <div class="bubble" id="bubble"></div>
@@ -58,7 +61,7 @@ button.alt{background:var(--cream);color:var(--ink)}
     <label class="file">Lip-sync test with an audio file<input type="file" id="file" accept="audio/*"></label>
     <span class="status" id="status">Getting ready…</span>
   </div>
-  <p class="note">Uses your microphone. Demo note: only two attendee characters have been drawn so far, so several attendees share the same look on screen. Each one has their own voice, story and needs.</p>
+  <p class="note">Uses your microphone. Demo note: this demo has a limited set of characters. The four men share one on-screen look and the four women share another, but each attendee has their own voice, story and needs.</p>
 </div>
 <script type="module">
 {
@@ -248,7 +251,7 @@ const [daleGltf, femGltf] = await Promise.all([
 ]);
 const MODELS = { m: prepModel(daleGltf), f: prepModel(femGltf) };
 // which on-screen character stands in for each persona
-const FEMALE = new Set(['audit', 'hurried']);
+const FEMALE = new Set(['audit', 'hurried', 'ops', 'tax_mgr']);
 function showModel(which) { MODELS.m.visible = which === 'm'; MODELS.f.visible = which === 'f'; }
 showModel('m');
 $('load').remove();
@@ -499,13 +502,12 @@ requestAnimationFrame(frame);
 // ---------- personas from the agent's set_persona tool ----------
 const PERSONAS = {
   audit_lead: ['Paul Brennan', 'Audit partner, 150-person regional firm'],
-  ops:      ['Rick Delgado', 'COO, 180-person regional firm'],
-  talent:   ['Greg Halvorsen', 'Partner in charge of talent, 250-person firm'],
+  ops:      ['Rachel Delgado', 'COO, 180-person regional firm'],
+  tax_mgr:  ['Nina Caldwell', 'Tax manager, 40-person firm'],
   tax:      ['Dale Kowalski', 'Tax partner, small Ohio firm'],
   audit:    ['Linda Moreno', 'Audit manager'],
-  cas:      ['Marcus Bell', 'Small firm owner (Dale stands in)'],
-  managing: ['Tom Whitfield', 'Managing partner (Dale stands in)'],
-  vendor:   ['Kyle Brandt', 'Software vendor (Dale stands in)'],
+  cas:      ['Marcus Bell', 'Small firm owner'],
+  vendor:   ['Kyle Brandt', 'Software vendor'],
   hurried:  ['Jess Park', 'Staff accountant'],
   coach:    ['Coach', 'Feedback on your booth conversation'],
 };
@@ -546,12 +548,23 @@ function markSeen(p) {
   if (!p || p === 'coach') return;
   try { const s = loadSeen().filter(x => x !== p); s.push(p); localStorage.setItem(SEEN_KEY, JSON.stringify(s.slice(-20))); } catch (e) {}
 }
+// a quick fade (about half a second) whenever a new attendee steps up; coach lines never fade
+const fadeEl = document.getElementById('fade');
+let onStage = null, fadeTimer = 0;
+function setCaption(p) {
+  const [n, r] = PERSONAS[p] || PERSONAS.tax;
+  cap.textContent = n; const sm = document.createElement('small'); sm.textContent = r; cap.append(sm);
+}
+function swapTo(p) { onStage = p; showModel(FEMALE.has(p) ? 'f' : 'm'); }
 function setPersona(p) {
   markSeen(p);
   persona = PERSONAS[p] ? p : 'tax'; showCoach();
-  if (p !== 'coach') showModel(FEMALE.has(persona) ? 'f' : 'm');
-  const [n, r] = PERSONAS[p] || PERSONAS.tax;
-  cap.textContent = n; const sm = document.createElement('small'); sm.textContent = r; cap.append(sm);
+  if (p === 'coach') { setCaption(p); return; }
+  if (onStage === null || onStage === persona) { swapTo(persona); setCaption(persona); return; }
+  const next = persona;
+  clearTimeout(fadeTimer);
+  fadeEl.classList.add('on');
+  fadeTimer = setTimeout(() => { swapTo(next); setCaption(next); fadeEl.classList.remove('on'); }, 260);
 }
 
 // ---------- conversation ----------
@@ -564,7 +577,7 @@ goBtn.addEventListener('click', async () => {
   try {
     await navigator.mediaDevices.getUserMedia({ audio: true });
     // shuffle the active attendees for this session (Fisher-Yates), so every run starts somewhere different
-    const ATTENDEES = ['audit_lead', 'ops', 'talent', 'tax', 'audit', 'cas', 'managing', 'vendor', 'hurried'];
+    const ATTENDEES = ['audit_lead', 'ops', 'tax_mgr', 'tax', 'audit', 'cas', 'vendor', 'hurried'];
     for (let i = ATTENDEES.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ATTENDEES[i], ATTENDEES[j]] = [ATTENDEES[j], ATTENDEES[i]]; }
     { // attendees not met yet come first (in random order), then the ones met longest ago
       const seen = loadSeen();
@@ -572,7 +585,7 @@ goBtn.addEventListener('click', async () => {
       ATTENDEES.sort((a, b) => rank(a) - rank(b));
     }
     ATTENDEES.splice(ATTENDEES.indexOf('tax'), 1); ATTENDEES.push('tax');   // the tired 6-person-firm tax partner always comes last
-    showModel(FEMALE.has(ATTENDEES[0]) ? 'f' : 'm');                       // the first attendee is already standing there during the intro
+    swapTo(ATTENDEES[0]);                                                   // the first attendee is already standing there during the intro
     conv = await Conversation.startSession({
       agentId: AGENT_ID,
       dynamicVariables: { round_order: ATTENDEES.join(', ') },
@@ -653,7 +666,7 @@ $('file').addEventListener('change', async (ev) => {
 // offline stepping for recording test clips
 async function recordPrep() { lineEnv = await loadLine(); manualClock = 0; startLine(0); }
 function recordStep(ms) { manualClock += ms; step(performance.now(), ms / 1000); }
-window.__dale = { face, setPersona, showModel, addSegments, speakerFromAudio, getSpeaker: () => speaker, rig, recordPrep, recordStep, tl: () => timeline, fakeConv: (on) => { conv = on ? { getOutputVolume: () => 0.5, getOutputByteFrequencyData: () => new Uint8Array(64).fill(90) } : null; showCoach(); } };
+window.__dale = { face, setPersona, showModel, swapTo, addSegments, speakerFromAudio, getSpeaker: () => speaker, rig, recordPrep, recordStep, tl: () => timeline, fakeConv: (on) => { conv = on ? { getOutputVolume: () => 0.5, getOutputByteFrequencyData: () => new Uint8Array(64).fill(90) } : null; showCoach(); } };
 }
 </script>
 </body>
