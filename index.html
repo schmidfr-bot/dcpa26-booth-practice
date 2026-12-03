@@ -61,7 +61,7 @@ button.alt{background:var(--cream);color:var(--ink)}
     <label class="file">Lip-sync test with an audio file<input type="file" id="file" accept="audio/*"></label>
     <span class="status" id="status">Getting ready…</span>
   </div>
-  <p class="note">Uses your microphone. Demo note: this demo has a limited set of characters. The four men share one on-screen look and the four women share another, but each attendee has their own voice, story and needs.</p>
+  <p class="note">Uses your microphone. Demo note: this is a demo with a small cast of eight practice attendees, four men and four women, each with their own look, voice, story and needs. The people and firms are fictional.</p>
 </div>
 <script type="module">
 {
@@ -104,7 +104,7 @@ const TOON = {
   Shirt_v2:   [[180,206,230],[124,152,188],[76,92,130], .60, .20],
   Cardigan_v2:[[150,116,82],[104,78,58],[60,42,36], .60, .20],
   Coat_v1:    [[62,88,142],[42,62,106],[26,38,70], .60, .20],
-  Lanyard_v2: [[34,132,150],[22,90,108],[12,50,64], .60, .20],
+  Lanyard_v2: [[30,86,196],[20,58,140],[12,32,84], .60, .20],   // DCPA26 royal blue
   Button_v2:  [[90,66,48],[62,46,36],[38,28,24], .60, .20],
   Clip_v2:    [[176,180,186],[116,120,128],[72,74,82], .60, .20],
   Badge_v2:   [[244,242,234],[206,204,196],[160,158,150], .20, .05],
@@ -117,10 +117,16 @@ const TOON = {
   HairF_Deep: [[46,30,24],[34,22,18],[22,15,13], .62, .22],
   Brow_F:     [[70,48,36],[48,32,26],[30,20,18], .60, .20],
   Top_F:      [[126,68,110],[90,46,80],[56,28,52], .60, .20],
+  // extras some attendees wear (each attendee's own colours come from PAL below)
+  Glasses_M:  [[40,36,40],[28,25,28],[17,15,17], .60, .20],
+  Mustache_M: [[122,106,94],[85,74,65],[53,46,41], .60, .20],
+  Rib_M:      [[120,120,120],[84,84,84],[52,52,52], .60, .20],
 };
+// each attendee's own colours: material overrides, iris colours and skin-paint tints (match the Blender files)
+const PAL = {"linda":{"mat":{"Skin_Face_F":[[200,142,104],[152,98,70],[98,60,44]],"HairF":[[56,40,34],[39,28,23],[23,16,14]],"HairF_Hi":[[104,76,62],[72,53,43],[43,31,26]],"HairF_Lo":[[40,29,25],[28,20,17],[16,12,10]],"HairF_Deep":[[25,18,16],[17,12,11],[10,7,6]],"Brow_F":[[44,31,27],[30,21,18],[19,13,11]],"Top_F":[[52,66,108],[36,46,75],[22,29,47]],"Glasses_M":[[58,40,34],[40,28,23],[25,17,14]]},"iris":[[92,58,34],[40,24,14]]},"nina":{"mat":{"Skin_Face_F":[[232,184,152],[190,136,108],[126,84,66]],"HairF":[[150,72,40],[105,50,28],[63,30,16]],"HairF_Hi":[[198,112,62],[138,78,43],[83,47,26]],"HairF_Lo":[[112,52,30],[78,36,21],[47,21,12]],"HairF_Deep":[[72,32,20],[50,22,14],[30,13,8]],"Brow_F":[[118,62,40],[82,43,28],[51,27,17]],"Top_F":[[46,96,70],[32,67,49],[20,42,30]]},"iris":[[88,128,82],[38,66,40]]},"rachel":{"mat":{"Skin_Face_F":[[178,120,86],[136,86,60],[88,54,40]],"HairF":[[66,44,34],[46,30,23],[27,18,14]],"HairF_Hi":[[146,100,64],[102,70,44],[61,42,26]],"HairF_Lo":[[48,32,26],[33,22,18],[20,13,10]],"HairF_Deep":[[28,19,16],[19,13,11],[11,7,6]],"Brow_F":[[44,30,24],[30,21,16],[19,13,10]],"Top_F":[[122,38,52],[85,26,36],[53,16,22]]},"iris":[[84,52,30],[36,22,12]]},"jess":{"mat":{"Skin_Face_F":[[236,198,170],[196,150,124],[132,94,78]],"HairF":[[30,28,32],[21,19,22],[12,11,13]],"HairF_Hi":[[84,84,100],[58,58,70],[35,35,42]],"HairF_Lo":[[22,20,24],[15,14,16],[9,8,10]],"HairF_Deep":[[12,11,13],[8,7,9],[5,4,5]],"Brow_F":[[34,30,32],[23,21,22],[14,13,14]],"Top_F":[[116,156,198],[81,109,138],[51,68,87]]},"iris":[[70,46,30],[30,20,12]]},"paul":{"mat":{"Skin_Face":[[232,182,150],[182,122,92],[120,76,58]],"Hair":[[128,112,100],[89,78,70],[53,47,42]],"HairHi":[[178,166,156],[124,116,109],[74,69,65]],"HairLo":[[92,80,72],[64,56,50],[38,33,30]],"HairDeep":[[62,54,50],[43,37,35],[26,22,21]],"Brow":[[96,80,70],[67,56,49],[42,35,30]],"Coat_v1":[[74,78,88],[51,54,61],[32,34,38]],"Shirt_v2":[[232,234,238],[171,173,176],[111,112,114]],"Tie_v3":[[120,36,52],[84,25,36],[52,15,22]],"Mustache_M":[[122,106,94],[85,74,65],[53,46,41]]},"iris":[[110,84,50],[56,40,24]],"paint":{"stub":[0.2,0.165,0.145],"stubSh":[0.2,0.165,0.145],"dot":[0.2,0.165,0.145],"k":0.45}},"marcus":{"mat":{"Skin_Face":[[146,98,70],[106,66,46],[66,40,30]],"Hair":[[40,36,36],[28,25,25],[16,15,15]],"HairHi":[[76,70,70],[53,49,49],[31,29,29]],"HairLo":[[30,27,27],[21,18,18],[12,11,11]],"HairDeep":[[19,17,17],[13,11,11],[7,7,7]],"Brow":[[36,30,28],[25,21,19],[15,13,12]],"Shirt_v2":[[176,136,60],[123,95,42],[77,59,26]],"Rib_M":[[144,111,49],[100,77,34],[63,48,21]],"Glasses_M":[[30,28,30],[21,19,21],[13,12,13]]},"iris":[[70,46,28],[30,20,12]],"paint":{"stub":[0.03,0.024,0.022],"stubSh":[0.03,0.024,0.022],"dot":[0.03,0.024,0.022],"k":0.8,"blush":[0.26,0.09,0.06],"blushSh":[0.17,0.05,0.035]}},"kyle":{"mat":{"Skin_Face":[[238,194,164],[190,136,108],[126,84,66]],"Hair":[[176,136,84],[123,95,58],[73,57,35]],"HairHi":[[214,180,124],[149,125,86],[89,75,52]],"HairLo":[[134,100,60],[93,70,42],[56,42,25]],"HairDeep":[[92,66,40],[64,46,28],[38,27,16]],"Brow":[[140,104,66],[98,72,46],[61,45,29]],"Shirt_v2":[[46,62,104],[32,43,72],[20,27,45]],"Rib_M":[[37,50,85],[25,35,59],[16,22,37]]},"iris":[[92,128,150],[52,78,98]]},"dale":{"mat":{}}};
 const FLAT = {
   Ink_Line: lin(0.022,0.018,0.022), MouthInside: lin(0.09,0.025,0.03), Teeth: lin(0.78,0.74,0.66),
-  BadgeBand: srgb(28,110,130), Txt_White: srgb(250,250,250), Txt_Dark: srgb(30,30,36),
+  BadgeBand: srgb(22,40,108), Txt_White: srgb(250,250,250), Txt_Dark: srgb(30,30,36),
 };
 const INK = lin(0.022,0.018,0.022);
 // Blender sun directions converted to three's Y-up (x, z, -y); vectors point toward the light
@@ -150,6 +156,7 @@ void main(){
 const FRAG = `
 uniform vec3 uBase, uShadow, uDeep, uL0, uL1, uL2, uE; uniform float uT1, uT2, uMode;
 uniform vec3 uIrisC; uniform vec3 cTop, cLow, cRing, cPupil;
+uniform vec3 uStub, uStubSh, uDot, uBlush, uBlushSh; uniform float uStubK;
 varying vec3 vN; varying vec3 vW;
 #include <color_pars_fragment>
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
@@ -169,8 +176,8 @@ void main(){
     #ifdef USE_COLOR
     if (uMode > 0.5 && uMode < 1.5) {   // skin paint: stubble / bags / ruddy nose
       vec3 p = vColor.rgb;
-      base = mix(base, vec3(.47,.42,.42), p.r*.22); base = mix(base, vec3(.55,.36,.38), p.g*.6); base = mix(base, vec3(.80,.42,.36), p.b*.35);
-      sh = mix(sh, vec3(.30,.26,.28), p.r*.22); sh = mix(sh, vec3(.33,.20,.25), p.g*.6); sh = mix(sh, vec3(.55,.25,.22), p.b*.3);
+      base = mix(base, uStub, p.r*uStubK); base = mix(base, vec3(.55,.36,.38), p.g*.6); base = mix(base, uBlush, p.b*.35);
+      sh = mix(sh, uStubSh, p.r*uStubK); sh = mix(sh, vec3(.33,.20,.25), p.g*.6); sh = mix(sh, uBlushSh, p.b*.3);
     }
     #endif
     col = lum > uT1 ? base : sh;
@@ -179,7 +186,7 @@ void main(){
     if (uMode > 0.5 && uMode < 1.5) {
       vec3 q = vW * 893.0; vec3 c = floor(q); vec3 f = fract(q) - 0.5;
       vec2 o = vec2(h21(c.xy + c.z), h21(c.yz - c.x)) - 0.5;
-      if (length(f.xy - o*0.6) < 0.16 && h21(c.xz) > 0.5) col = mix(col, vec3(.16,.13,.14), vColor.r*.7);
+      if (length(f.xy - o*0.6) < 0.16 && h21(c.xz) > 0.5) col = mix(col, uDot, vColor.r*.7);
     }
     #endif
     if (uMode > 1.5 && uMode < 2.5 && vW.y > 1.6395) col = mix(col, vec3(.29,.25,.23), 1.0); // eye-white lid shadow
@@ -187,8 +194,11 @@ void main(){
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }`;
-function toonMat(name, mode = 0, vertexColors = false) {
-  const t = TOON[name], f = FLAT[name] || (name === 'Iris_v14' ? srgb(52,78,98) : undefined);
+function toonMat(name, mode = 0, vertexColors = false, key = '') {
+  const P = PAL[key] || {}, ov = P.mat && P.mat[name];
+  const t = ov ? [...ov, ...(TOON[name] || [0, 0, 0, .60, .20]).slice(3)] : TOON[name], f = FLAT[name] || (name === 'Iris_v14' ? srgb(52,78,98) : undefined);
+  const iris = P.iris ? [srgb(...P.iris[1]), srgb(...P.iris[0]), srgb(...P.iris[1].map(v => Math.round(v * .55)))] : [srgb(52,78,98), srgb(92,128,150), srgb(26,34,44)];
+  const pt = P.paint || {}, v3 = (a, d) => lin(...(a || d));
   const ff = f || srgb(200,0,200); if (!t && !f) console.warn('unmapped material', name);
   const c = t ? t.slice(0, 3).map(a => srgb(...a)) : [ff, ff, ff];
   return new THREE.ShaderMaterial({
@@ -199,7 +209,9 @@ function toonMat(name, mode = 0, vertexColors = false) {
       uL0: { value: L[0][0] }, uL1: { value: L[1][0] }, uL2: { value: L[2][0] },
       uE: { value: new THREE.Vector3(L[0][1], L[1][1], L[2][1]) },
       uIrisC: { value: new THREE.Vector3() },
-      cTop: { value: srgb(52,78,98) }, cLow: { value: srgb(92,128,150) }, cRing: { value: srgb(26,34,44) }, cPupil: { value: srgb(10,10,14) },
+      cTop: { value: iris[0] }, cLow: { value: iris[1] }, cRing: { value: iris[2] }, cPupil: { value: srgb(10,10,14) },
+      uStub: { value: v3(pt.stub, [.47,.42,.42]) }, uStubSh: { value: v3(pt.stubSh, [.30,.26,.28]) }, uDot: { value: v3(pt.dot, [.16,.13,.14]) },
+      uBlush: { value: v3(pt.blush, [.80,.42,.36]) }, uBlushSh: { value: v3(pt.blushSh, [.55,.25,.22]) }, uStubK: { value: pt.k ?? .22 },
     },
   });
 }
@@ -211,14 +223,12 @@ function outlineMat(push) {
   });
 }
 
-// ---------- load the characters (Dale + the second character) ----------
+// ---------- load the characters (one model per attendee) ----------
 const rig = new THREE.Group(); scene.add(rig);
 const morphMeshes = [];
 const neckPivot = new THREE.Vector3(0, 1.50, -0.03);
 const loader = new GLTFLoader();
-const progress = { dale: 0, female: 0 };
-const showProgress = () => { const el = $('load'); if (el) el.textContent = `Loading… ${Math.round((progress.dale + progress.female) / 2 * 100)}%`; };
-function prepModel(gltf) {
+function prepModel(gltf, key) {
   const holders = [];
   gltf.scene.traverse(o => { if (o.isMesh) holders.push(o); });
   for (const m of holders) {
@@ -227,7 +237,7 @@ function prepModel(gltf) {
     const push = node.userData?.outline || 0;
     const mode = mname.startsWith('Skin_Face') ? 1 : mname === 'EyeWhite' ? 2 : mname === 'Iris_v14' ? 3 : 0;
     const hasCol = !!m.geometry.attributes.color && mode === 1;
-    m.material = toonMat(mname, mode, hasCol);
+    m.material = toonMat(mname, mode, hasCol, key);
     if (mode === 3) { m.geometry.computeBoundingSphere(); m.material.uniforms.uIrisC.value.copy(m.geometry.boundingSphere.center); }
     if (mname === 'Teeth') { m.visible = false; continue; }   // mouth inside stays one flat colour
     if (m.morphTargetDictionary) morphMeshes.push(m);
@@ -245,15 +255,19 @@ function prepModel(gltf) {
   rig.add(gltf.scene);
   return gltf.scene;
 }
-const [daleGltf, femGltf] = await Promise.all([
-  loader.loadAsync('./dale.glb', e => { if (e.total) { progress.dale = e.loaded / e.total; showProgress(); } }),
-  loader.loadAsync('./female.glb', e => { if (e.total) { progress.female = e.loaded / e.total; showProgress(); } }),
-]);
-const MODELS = { m: prepModel(daleGltf), f: prepModel(femGltf) };
-// which on-screen character stands in for each persona
-const FEMALE = new Set(['audit', 'hurried', 'ops', 'tax_mgr']);
-function showModel(which) { MODELS.m.visible = which === 'm'; MODELS.f.visible = which === 'f'; }
-showModel('m');
+// which model each persona uses
+const CHAR_OF = { audit_lead: 'paul', tax: 'dale', cas: 'marcus', vendor: 'kyle', audit: 'linda', tax_mgr: 'nina', ops: 'rachel', hurried: 'jess' };
+const MODELS = {}, LOADING = {};
+function loadChar(key, onProgress) {
+  if (!LOADING[key]) LOADING[key] = loader.loadAsync(`./chars/${key}.glb`, onProgress).then(g => { const sc = prepModel(g, key); sc.visible = false; MODELS[key] = sc; return sc; });
+  return LOADING[key];
+}
+let shown = null;
+function showModel(key) { shown = key; for (const k in MODELS) MODELS[k].visible = k === key; }
+await loadChar('dale', e => { const el = $('load'); if (el && e.total) el.textContent = `Loading… ${Math.round(e.loaded / e.total * 100)}%`; });
+showModel('dale');
+// the other seven load quietly in the background, one at a time
+(async () => { for (const k of ['paul', 'linda', 'nina', 'rachel', 'marcus', 'kyle', 'jess']) { try { await loadChar(k); if (shown === k) showModel(k); } catch (e) { console.warn('model', k, e); } } })();
 $('load').remove();
 rig.position.copy(neckPivot);
 resize();
@@ -557,7 +571,11 @@ function setCaption(p) {
   const [n, r] = PERSONAS[p] || PERSONAS.tax;
   cap.textContent = n; const sm = document.createElement('small'); sm.textContent = r; cap.append(sm);
 }
-function swapTo(p) { onStage = p; showModel(FEMALE.has(p) ? 'f' : 'm'); }
+async function swapTo(p) {
+  onStage = p; const key = CHAR_OF[p] || 'dale';
+  if (!MODELS[key]) { try { await loadChar(key); } catch (e) {} }
+  if (onStage === p) showModel(MODELS[key] ? key : 'dale');
+}
 function setPersona(p) {
   markSeen(p);
   persona = PERSONAS[p] ? p : 'tax'; showCoach();
@@ -566,7 +584,7 @@ function setPersona(p) {
   const next = persona;
   clearTimeout(fadeTimer);
   fadeEl.classList.add('on');
-  fadeTimer = setTimeout(() => { swapTo(next); setCaption(next); fadeEl.classList.remove('on'); }, 260);
+  fadeTimer = setTimeout(async () => { setCaption(next); await swapTo(next); if (onStage === next) fadeEl.classList.remove('on'); }, 260);
 }
 
 // ---------- conversation ----------
