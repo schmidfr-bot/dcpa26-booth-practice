@@ -273,19 +273,19 @@ let nextBlink = performance.now() + 1500, blinkStart = -1;
 const V = {
   rest: {},
   AA:  { jawOpen: 1.0 },                         // ah, a
-  AH:  { jawOpen: 0.55 },                        // short u, schwa, most consonants
-  EE:  { jawOpen: 0.40, mouthWide: 0.9 },        // ee, i, y, e
-  OO:  { jawOpen: 0.55, mouthRound: 1.0 },       // o, oo, ou
+  AH:  { jawOpen: 0.72 },                        // short u, schwa, most consonants
+  EE:  { jawOpen: 0.52, mouthWide: 1.0 },        // ee, i, y, e
+  OO:  { jawOpen: 0.68, mouthRound: 1.0 },       // o, oo, ou
   WW:  { jawOpen: 0.10, mouthRound: 1.0 },       // w, q
   SH:  { jawOpen: 0.20, mouthRound: 0.55 },      // sh, ch, j
   MBP: { mouthPress: 1.0 },                      // lips closed and pressed
   FV:  { jawOpen: 0.10, mouthFV: 1.0 },          // lower lip tucked
-  TT:  { jawOpen: 0.28, mouthWide: 0.25 },       // th
+  TT:  { jawOpen: 0.36, mouthWide: 0.30 },       // th
   // soft consonants: small in-between shapes so the mouth isn't stuck on the vowel
-  DN:  { jawOpen: 0.22, mouthWide: 0.30 },       // t d n l
-  SS:  { jawOpen: 0.12, mouthWide: 0.45 },       // s z c(soft) x
-  RR:  { jawOpen: 0.20, mouthRound: 0.40 },      // r
-  KK:  { jawOpen: 0.34, mouthWide: 0.10 },       // k g c(hard) q
+  DN:  { jawOpen: 0.30, mouthWide: 0.38 },       // t d n l
+  SS:  { jawOpen: 0.16, mouthWide: 0.55 },       // s z c(soft) x
+  RR:  { jawOpen: 0.28, mouthRound: 0.50 },      // r
+  KK:  { jawOpen: 0.44, mouthWide: 0.15 },       // k g c(hard) q
 };
 const KEYS = ['jawOpen', 'mouthWide', 'mouthRound', 'mouthPress', 'mouthFV'];
 const CLOSERS = new Set(['MBP', 'FV']);
@@ -433,6 +433,7 @@ function readCentroid() {
 }
 
 // ---------- mouth solver ----------
+const MOUTH_MAX = 1.5;      // loud syllables may open the jaw a little past the sculpted shape
 const mtarget = Object.fromEntries(KEYS.map(k => [k, 0]));
 let level = 0, cen = 0.2, fbPhase = 0;
 function updateMouth(tClock, dt) {
@@ -441,6 +442,7 @@ function updateMouth(tClock, dt) {
   const e = visemeAt(tClock);
   const usingText = tClock - lastAlignAt < 15000 && timeline.length > 0;
   for (const k of KEYS) mtarget[k] = 0;
+  if (window.__mouthTest) { Object.assign(face, window.__mouthTest); return; }   // debug: hold a pose
   const coachTalking = (live || !!conv) && speaker === 'coach';
   if (coachTalking) {
     // the coach is an off-screen narrator: Dale listens with his mouth closed, the coach badge shows the voice
@@ -448,14 +450,14 @@ function updateMouth(tClock, dt) {
   } else if (usingText) {
     const pose = e ? (V[e.v] || {}) : {};
     // loudness scales how far the jaw opens (emphasis), within limits
-    const loud = Math.min(1.25, 0.45 + level * 1.3);
+    const loud = Math.min(MOUTH_MAX, 0.85 + level * 1.4);
     for (const k in pose) mtarget[k] = k === 'jawOpen' ? pose[k] * loud : pose[k];
     // rest means rest: mouth closes and stays closed through the pause
   } else if (level > 0.04) {
     // fallback when no text timing arrives: loudness + tone, with gentle variation
     cen += (readCentroid() - cen) * (1 - Math.exp(-dt * 8));
     fbPhase += dt * (6 + 4 * level);
-    const open = Math.min(1, (level - 0.04) * 2.4) * (0.75 + 0.25 * Math.sin(fbPhase));
+    const open = Math.min(MOUTH_MAX, (level - 0.04) * 3.2) * (0.75 + 0.25 * Math.sin(fbPhase));
     mtarget.jawOpen = open;
     mtarget.mouthWide = Math.max(0, Math.min(0.8, (cen - 0.22) * 4)) * open;
     mtarget.mouthRound = Math.max(0, Math.min(0.9, (0.16 - cen) * 6)) * open;
@@ -463,7 +465,7 @@ function updateMouth(tClock, dt) {
   // ease toward the target: closures snap in fast, openings ease, releases relax
   for (const k of KEYS) {
     const cur = face[k], tgt = mtarget[k];
-    let rate = tgt > cur ? 14 : 11;
+    let rate = tgt > cur ? 20 : 13;               // quicker attack so short sounds reach their full shape
     if ((k === 'mouthPress' || k === 'mouthFV') && tgt > cur) rate = 28;
     if (k === 'jawOpen' && (mtarget.mouthPress > 0.5 || mtarget.mouthFV > 0.5)) rate = 24;
     if (e && e.v === 'rest' && tgt < cur) rate = 16;   // settle into pauses promptly
