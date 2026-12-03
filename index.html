@@ -31,6 +31,14 @@ body{margin:0;background:var(--panel);color:var(--cream);font:16px/1.5 Inter,sys
 .coach .bars i{display:block;width:4px;height:4px;border-radius:2px;background:var(--teal)}
 .fade{position:absolute;inset:0;z-index:2;background:var(--bg);opacity:0;pointer-events:none;transition:opacity .25s ease}
 .fade.on{opacity:1}
+.title{position:absolute;inset:0;z-index:2;display:grid;place-items:center;text-align:center;background:var(--bg);transition:opacity .35s ease}
+.title.off{opacity:0;pointer-events:none}
+.title .card{background:var(--cream);color:var(--ink);border:4px solid var(--ink);box-shadow:6px 6px 0 var(--ink);padding:22px 34px 24px;transform:rotate(-1.5deg)}
+.title h1{margin:0;font:700 clamp(40px,9vw,72px)/1 "Inter Tight",sans-serif;letter-spacing:-.02em}
+.title h1 span{color:var(--teal)}
+.title p{margin:8px 0 0;font:700 clamp(18px,3.6vw,26px)/1.2 "Inter Tight",sans-serif}
+.title small{display:block;margin-top:10px;font:500 14px/1.3 Inter,sans-serif;color:#45424c}
+.title small b{color:var(--teal);font-weight:700}
 .load{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font:500 15px Inter,sans-serif}
 .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 button,.file{font:700 16px "Inter Tight",sans-serif;min-height:46px;padding:0 20px;border:3px solid var(--ink);border-radius:6px;background:var(--teal);color:#fff;box-shadow:3px 3px 0 var(--ink);cursor:pointer}
@@ -43,13 +51,14 @@ button.alt{background:var(--cream);color:var(--ink)}
 .status{color:var(--muted);font-size:14px;flex:1 1 180px}
 .note{color:var(--muted);font-size:13px;margin:0}
 @media(max-width:600px){.panel{min-height:62vh}.cap{font-size:14px}.bubble{left:14px}}
-@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}.fade{transition:none}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}.fade,.title{transition:none}}
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="panel" id="panel">
     <div class="fade" id="fade" aria-hidden="true"></div>
+    <div class="title" id="title"><div class="card"><h1>DCPA<span>26</span></h1><p>Booth Practice</p><small>Press <b>Start practice</b> to meet your first attendee</small></div></div>
     <div class="load" id="load">Loading…</div>
     <div class="cap" id="cap">Dale Kowalski<small>Tax partner, small Ohio firm</small></div>
     <div class="bubble" id="bubble"></div>
@@ -453,6 +462,7 @@ let level = 0, cen = 0.2, fbPhase = 0;
 function updateMouth(tClock, dt) {
   const raw = readLevel(tClock);
   level += (raw - level) * (1 - Math.exp(-dt * (raw > level ? 30 : 12)));
+  if (conv) introWatch(dt);
   const e = visemeAt(tClock);
   const usingText = tClock - lastAlignAt < 15000 && timeline.length > 0;
   for (const k of KEYS) mtarget[k] = 0;
@@ -566,6 +576,17 @@ function markSeen(p) {
 }
 // a quick fade (about half a second) whenever a new attendee steps up; coach lines never fade
 const fadeEl = document.getElementById('fade');
+const titleEl = document.getElementById('title');
+function showTitle(on) { titleEl.classList.toggle('off', !on); }
+// the title card stays up through the coach's welcome; once the welcome finishes, the first attendee appears
+let introHeard = false, introQuiet = 0;
+function introWatch(dt) {
+  if (titleEl.classList.contains('off')) return;
+  if (level > 0.08) introHeard = true;
+  if (!introHeard) return;
+  introQuiet = level < 0.03 ? introQuiet + dt : 0;
+  if (introQuiet > 0.9) showTitle(false);
+}
 let onStage = null, fadeTimer = 0;
 function setCaption(p) {
   const [n, r] = PERSONAS[p] || PERSONAS.tax;
@@ -580,6 +601,7 @@ function setPersona(p) {
   markSeen(p);
   persona = PERSONAS[p] ? p : 'tax'; showCoach();
   if (p === 'coach') { setCaption(p); return; }
+  if (!titleEl.classList.contains('off')) { showTitle(false); setCaption(persona); swapTo(persona); return; }
   if (onStage === null || onStage === persona) { swapTo(persona); setCaption(persona); return; }
   const next = persona;
   clearTimeout(fadeTimer);
@@ -593,7 +615,7 @@ goBtn.disabled = false;
 goBtn.addEventListener('click', async () => {
   if (conv) { goBtn.disabled = true; try { await conv.endSession(); } catch (e) {} return; }
   stopTest();
-  goBtn.disabled = true; statusEl.textContent = 'Connecting…'; live = true; persona = 'coach'; showCoach();
+  goBtn.disabled = true; statusEl.textContent = 'Connecting…'; introHeard = false; introQuiet = 0; showTitle(true); live = true; persona = 'coach'; showCoach();
   try {
     await navigator.mediaDevices.getUserMedia({ audio: true });
     // shuffle the active attendees for this session (Fisher-Yates), so every run starts somewhere different
@@ -612,7 +634,7 @@ goBtn.addEventListener('click', async () => {
       connectionType: 'websocket',
       clientTools: { set_persona: ({ persona }) => { setPersona(persona); return 'ok'; } },
       onConnect: () => { live = true; persona = 'coach'; speaker = 'coach'; SEGS.length = 0; segPos = 0; showCoach(); statusEl.textContent = 'Connected. Say hello to the booth.'; goBtn.textContent = 'End practice'; goBtn.classList.add('stop'); goBtn.disabled = false; },
-      onDisconnect: () => { conv = null; statusEl.textContent = 'Practice ended.'; goBtn.textContent = 'Start practice'; goBtn.classList.remove('stop'); goBtn.disabled = false; bubble.classList.remove('on'); live = false; persona = 'coach'; speaker = 'coach'; showCoach(); },
+      onDisconnect: () => { conv = null; statusEl.textContent = 'Practice ended.'; goBtn.textContent = 'Start practice'; goBtn.classList.remove('stop'); goBtn.disabled = false; bubble.classList.remove('on'); showTitle(true); live = false; persona = 'coach'; speaker = 'coach'; showCoach(); },
       onError: (m) => { statusEl.textContent = 'Error: ' + (typeof m === 'string' ? m : 'connection problem'); },
       onModeChange: ({ mode }) => { speaking = mode === 'speaking'; statusEl.textContent = speaking ? 'Speaking…' : 'Listening…'; },
       onAudioAlignmentPlayback: ({ alignment }) => {
@@ -665,7 +687,7 @@ $('line').addEventListener('click', async () => {
   stopTest(); await (testCtx = testCtx || new AudioContext()).resume();
   lineEnv = await loadLine();
   const src = testCtx.createBufferSource(); src.buffer = lineBuf; src.connect(testCtx.destination);
-  src.start(); startLine(performance.now()); testSrc = src; statusEl.textContent = 'Playing a test line';
+  src.start(); startLine(performance.now()); testSrc = src; showTitle(false); statusEl.textContent = 'Playing a test line';
   src.onended = () => { if (testSrc === src) { stopTest(); statusEl.textContent = 'Test finished.'; } };
 });
 // ---------- lip-sync test with a local audio file (no text, so it uses the loudness fallback) ----------
@@ -679,14 +701,14 @@ $('file').addEventListener('change', async (ev) => {
   const src = testCtx.createBufferSource(); src.buffer = buf;
   const an = testCtx.createAnalyser(); an.fftSize = 512; an.smoothingTimeConstant = 0.3;
   src.connect(an); an.connect(testCtx.destination); src.start();
-  testSrc = src; testAnalyser = an; statusEl.textContent = 'Playing ' + f.name;
+  testSrc = src; testAnalyser = an; showTitle(false); statusEl.textContent = 'Playing ' + f.name;
   src.onended = () => { if (testSrc === src) { stopTest(); statusEl.textContent = 'Test finished.'; } };
   ev.target.value = '';
 });
 // offline stepping for recording test clips
-async function recordPrep() { lineEnv = await loadLine(); manualClock = 0; startLine(0); }
+async function recordPrep() { showTitle(false); lineEnv = await loadLine(); manualClock = 0; startLine(0); }
 function recordStep(ms) { manualClock += ms; step(performance.now(), ms / 1000); }
-window.__dale = { face, setPersona, showModel, swapTo, addSegments, speakerFromAudio, getSpeaker: () => speaker, rig, recordPrep, recordStep, tl: () => timeline, fakeConv: (on) => { conv = on ? { getOutputVolume: () => 0.5, getOutputByteFrequencyData: () => new Uint8Array(64).fill(90) } : null; showCoach(); } };
+window.__dale = { face, showTitle, setPersona, showModel, swapTo, addSegments, speakerFromAudio, getSpeaker: () => speaker, rig, recordPrep, recordStep, tl: () => timeline, fakeConv: (on) => { conv = on ? { getOutputVolume: () => 0.5, getOutputByteFrequencyData: () => new Uint8Array(64).fill(90) } : null; showCoach(); } };
 }
 </script>
 </body>
