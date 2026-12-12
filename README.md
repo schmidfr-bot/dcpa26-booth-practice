@@ -5,5 +5,16 @@ A comic-style 3D practice partner for the CPA.com booth at DCPA26. A coach bring
 - `index.html`: the page (toon shading, ink outlines, blinks, audio-driven mouth, a quick fade between attendees)
 - `chars/*.glb`: one model per attendee (Paul, Dale, Marcus, Kyle, Linda, Nina, Rachel, Jess), exported from Blender with mouth and blink shapes; Dale loads first and the rest load in the background
 - `vendor.js`: three.js and the ElevenLabs client, bundled so the page has no outside dependencies
+- `meshopt_decoder.mjs`: decoder for the compressed models (meshoptimizer 1.3, MIT)
+
+## Updating a character model
+
+Export the `.glb` from Blender as before, then compress it so it loads about 4x faster:
+
+```
+npx @gltf-transform/cli meshopt chars/NAME.glb chars/NAME.glb --level medium
+```
+
+Keep every part at identity transform in Blender (apply transforms before export); the page reads the `outline` custom property on each part as before.
 
 Open the GitHub Pages link, press **Start practice** and allow the microphone.

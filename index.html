@@ -74,7 +74,7 @@ button.alt{background:var(--cream);color:var(--ink)}
 </div>
 <script type="module">
 {
-const { THREE, GLTFLoader, Conversation } = await import('./vendor.js');
+const [{ THREE, GLTFLoader, Conversation }, { MeshoptDecoder }] = await Promise.all([import('./vendor.js'), import('./meshopt_decoder.mjs')]);
 const AGENT_ID = 'agent_7501m8tjc4mzfy3bkxzw37fv2kwa';
 const $ = id => document.getElementById(id);
 const panel = $('panel'), statusEl = $('status'), goBtn = $('go'), cap = $('cap'), bubble = $('bubble');
@@ -157,9 +157,10 @@ void main(){
   #include <morphnormal_vertex>
   #include <begin_vertex>
   #include <morphtarget_vertex>
-  transformed += normalize(objectNormal) * uPush;
   vec4 w = modelMatrix * vec4(transformed, 1.0);
-  vW = w.xyz; vN = normalize(mat3(modelMatrix) * objectNormal);
+  vN = normalize(mat3(modelMatrix) * objectNormal);
+  w.xyz += vN * uPush;   // outline push in world units (models are stored compressed, with a scale per part)
+  vW = w.xyz;
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 const FRAG = `
@@ -236,9 +237,11 @@ function outlineMat(push) {
 const rig = new THREE.Group(); scene.add(rig);
 const morphMeshes = [];
 const neckPivot = new THREE.Vector3(0, 1.50, -0.03);
-const loader = new GLTFLoader();
+const PARTS = {};   // per model: irises (for eye glances) and brows (for brow lifts)
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);   // chars/*.glb are meshopt-compressed (about 4x smaller)
 function prepModel(gltf, key) {
-  const holders = [];
+  const holders = [], parts = { irises: [], brows: [] }, eyeC = {};
+  gltf.scene.updateMatrixWorld(true);
   gltf.scene.traverse(o => { if (o.isMesh) holders.push(o); });
   for (const m of holders) {
     const mname = m.material?.name || '';
@@ -247,19 +250,27 @@ function prepModel(gltf, key) {
     const mode = mname.startsWith('Skin_Face') ? 1 : mname === 'EyeWhite' ? 2 : mname === 'Iris_v14' ? 3 : 0;
     const hasCol = !!m.geometry.attributes.color && mode === 1;
     m.material = toonMat(mname, mode, hasCol, key);
-    if (mode === 3) { m.geometry.computeBoundingSphere(); m.material.uniforms.uIrisC.value.copy(m.geometry.boundingSphere.center); }
+    if (mode === 3) { m.geometry.computeBoundingSphere(); m.material.uniforms.uIrisC.value.copy(m.geometry.boundingSphere.center).applyMatrix4(m.matrixWorld); }
     if (mname === 'Teeth') { m.visible = false; continue; }   // mouth inside stays one flat colour
     if (m.morphTargetDictionary) morphMeshes.push(m);
     // clean mouth shape draws over the lip gap; face ink then draws on top of it
     if (m.name.startsWith('X_MouthShape') || m.parent?.name?.startsWith('X_MouthShape')) { m.renderOrder = 1; m.material.depthWrite = false; m.material.side = THREE.DoubleSide; }
     if (m.name.startsWith('X_InkLines_Face') || m.parent?.name?.startsWith('X_InkLines_Face')) m.renderOrder = 2;
+    let o = null;
     if (push > 0 && mname !== 'MouthInside') {
-      const o = new THREE.Mesh(m.geometry, outlineMat(push));
+      o = new THREE.Mesh(m.geometry, outlineMat(push));
       if (m.morphTargetInfluences) o.morphTargetInfluences = m.morphTargetInfluences;
       o.morphTargetDictionary = m.morphTargetDictionary;
       m.parent.add(o); o.position.copy(m.position); o.quaternion.copy(m.quaternion); o.scale.copy(m.scale);
     }
+    const side = /_L$/.test(node.name) ? 'L' : /_R$/.test(node.name) ? 'R' : '';
+    if (mode === 2 && side) { const b = new THREE.Box3().setFromObject(m); eyeC[side] = b.getCenter(new THREE.Vector3()); }
+    if (mode === 3 && side) parts.irises.push({ m, side, local: m.geometry.boundingSphere.center.clone(), M0: m.matrix.clone() });
+    if (mname.startsWith('Brow')) parts.brows.push(...[m, o].filter(Boolean).map(x => ({ x, y0: x.position.y, z0: x.position.z })));
   }
+  for (const ir of parts.irises) { ir.c = eyeC[ir.side]; ir.m.matrixAutoUpdate = false; }
+  parts.irises = parts.irises.filter(ir => ir.c);
+  PARTS[key] = parts;
   gltf.scene.position.sub(neckPivot);
   rig.add(gltf.scene);
   return gltf.scene;
@@ -497,11 +508,56 @@ function updateMouth(tClock, dt) {
   }
 }
 
+// ---------- idle life: eye glances, brow lifts, small head moves while talking or listening ----------
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const gaze = { x: 0, y: 0, tx: 0, ty: 0, next: 0 };     // eye angles in radians (x = look right/left, y = up/down)
+let brow = 0, browT = 0, nod = 0, talkLevel = 0;
+const _m = new THREE.Matrix4(), _r = new THREE.Matrix4(), _t = new THREE.Matrix4(), _e = new THREE.Euler();
+function idleLife(now, dt, tb) {
+  const attendeeTalking = speaker !== 'coach' && level > 0.05 && (live || !!conv || !!testSrc);
+  // eyes: hold on the learner, with quick glances away and back (more while thinking aloud)
+  if (now > gaze.next) {
+    const away = Math.random() < (attendeeTalking ? 0.55 : 0.3);
+    gaze.tx = away ? (Math.random() < 0.5 ? -1 : 1) * (0.09 + Math.random() * 0.1) : (Math.random() - 0.5) * 0.04;
+    gaze.ty = away ? (Math.random() < 0.6 ? -0.06 : 0.03) * Math.random() - 0.01 : (Math.random() - 0.5) * 0.02;
+    gaze.next = now + (away ? 500 + Math.random() * 700 : 1400 + Math.random() * 2600);
+    if (away && Math.random() < 0.4 && blinkStart < 0) nextBlink = now;   // people often blink as the eyes move
+  }
+  const g = 1 - Math.exp(-dt * 28);                       // saccades are fast
+  gaze.x += (gaze.tx - gaze.x) * g; gaze.y += (gaze.ty - gaze.y) * g;
+  const P = PARTS[shown];
+  if (P) {
+    for (const ir of P.irises) {
+      _e.set(-gaze.y, gaze.x, 0);
+      _r.makeRotationFromEuler(_e);
+      _m.makeTranslation(ir.c.x, ir.c.y, ir.c.z).multiply(_r).multiply(_t.makeTranslation(-ir.c.x, -ir.c.y, -ir.c.z)).multiply(ir.M0);
+      ir.m.matrix.copy(_m); ir.m.matrixWorldNeedsUpdate = true;
+    }
+    // brows: lift with stressed syllables and on questions; settle when quiet
+    talkLevel += ((attendeeTalking ? level : 0) - talkLevel) * (1 - Math.exp(-dt * 6));
+    browT = Math.max(browT - dt * 0.8, 0);
+    if (attendeeTalking && level > 0.55 && Math.random() < dt * 1.5) browT = 1;
+    brow += (Math.min(1, browT * 0.8 + talkLevel * 0.35) - brow) * (1 - Math.exp(-dt * 10));
+    for (const b of P.brows) { b.x.position.y = b.y0 + brow * 0.0022; b.x.position.z = b.z0 - brow * 0.0006; }
+  }
+  // head: small emphasis nods while talking, slow nods while the learner talks
+  const listenNod = !attendeeTalking && speaking === false && (live || !!conv) && speaker !== 'coach' ? 0.006 * Math.sin(tb * 2 * Math.PI / 2.6) * Math.min(1, userLevel * 4) : 0;
+  nod += ((attendeeTalking ? talkLevel * 0.012 : 0) + listenNod - nod) * (1 - Math.exp(-dt * 7));
+  const k = REDUCED ? 0 : 1;
+  rig.rotation.x += k * nod;
+  rig.rotation.y += k * (gaze.x * 0.05);                     // the head follows the eyes a little
+  rig.updateMatrixWorld(true);
+  if (P) for (const ir of P.irises) ir.m.material.uniforms.uIrisC.value.copy(ir.local).applyMatrix4(ir.m.matrixWorld);
+}
+let userLevel = 0;
+function readUserLevel() { if (conv) { try { return conv.getInputVolume(); } catch (e) {} } return 0; }
+
 // ---------- animation loop ----------
 let last = performance.now(), speaking = false, manualClock = null;
 function lipClock() { return manualClock !== null ? manualClock : performance.now(); }
 function step(now, dt) {
   updateMouth(lipClock(), dt);
+  userLevel += (readUserLevel() - userLevel) * (1 - Math.exp(-dt * 5));
   if (now > nextBlink && blinkStart < 0) blinkStart = now;
   if (blinkStart >= 0) {
     const t = (now - blinkStart) / 150;
@@ -514,6 +570,7 @@ function step(now, dt) {
   rig.rotation.x = 0.0035 * Math.sin(tb * 2 * Math.PI / 4.2 + 0.6);
   rig.rotation.z = 0.0045 * Math.sin(tb * 2 * Math.PI / 9.5) + 0.002 * Math.sin(tb * 2 * Math.PI / 5.3);
   rig.rotation.y = 0.006 * Math.sin(tb * 2 * Math.PI / 12.7);
+  idleLife(now, dt, tb);
   if (window.__dale?.hold) Object.assign(face, window.__dale.hold);
   applyFace();
   renderer.render(scene, camera);
@@ -714,7 +771,7 @@ $('file').addEventListener('change', async (ev) => {
 // offline stepping for recording test clips
 async function recordPrep() { showTitle(false); lineEnv = await loadLine(); manualClock = 0; startLine(0); }
 function recordStep(ms) { manualClock += ms; step(performance.now(), ms / 1000); }
-window.__dale = { face, showTitle, setPersona, showModel, swapTo, addSegments, speakerFromAudio, getSpeaker: () => speaker, rig, recordPrep, recordStep, tl: () => timeline, fakeConv: (on) => { conv = on ? { getOutputVolume: () => 0.5, getOutputByteFrequencyData: () => new Uint8Array(64).fill(90) } : null; showCoach(); } };
+window.__dale = { face, gaze, PARTS, setBrow: (v) => { browT = v; }, showTitle, setPersona, showModel, swapTo, addSegments, speakerFromAudio, getSpeaker: () => speaker, rig, recordPrep, recordStep, tl: () => timeline, fakeConv: (on) => { conv = on ? { getOutputVolume: () => 0.5, getOutputByteFrequencyData: () => new Uint8Array(64).fill(90) } : null; showCoach(); } };
 }
 </script>
 </body>
