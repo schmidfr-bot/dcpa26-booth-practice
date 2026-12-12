@@ -1,0 +1,1 @@
+{"name": "m4", "skin": [214, 166, 140], "hair_color": "grey:0.45", "hair": {"obj": "culturalibre_hair_02/mhair02.obj", "tex": "culturalibre_hair_02/male02_diffuse_black.png", "params": {"sx": 1.25, "sy": 1.1, "sz": 1.0, "dz": 0.0}}, "suit": {"jacket": [78, 78, 80], "tie": [110, 30, 40], "stripe": [90, 24, 32]}}

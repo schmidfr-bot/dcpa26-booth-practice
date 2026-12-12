@@ -46,6 +46,11 @@ for o in bpy.data.objects:
         for v, pt in zip(me.vertices, me.shape_keys.key_blocks[0].data): v.co = pt.co
     else:
         for v in me.vertices: v.co = warp(v.co)
+for mname, path in args.get('images', {}).items():   # swap a material's texture (recoloured skin, hair...)
+    m = bpy.data.materials.get(mname)
+    if m:
+        for nd in m.node_tree.nodes:
+            if nd.type == 'TEX_IMAGE' and nd.image: nd.image = bpy.data.images.load(path)
 # glTF import makes duplicate materials (Name.001); point back to the base names the page knows
 for o in bpy.data.objects:
     if o.type != 'MESH': continue
@@ -54,5 +59,5 @@ for o in bpy.data.objects:
             b = bpy.data.materials.get(m.name[:-4])
             if b: o.data.materials[i] = b
             else: m.name = m.name[:-4]
-bpy.ops.export_scene.gltf(filepath=args['out'], export_format='GLB', export_extras=True, export_morph=True, export_morph_normal=True, export_materials='EXPORT', export_vertex_color='ACTIVE', export_all_vertex_colors=True, export_yup=True)
+bpy.ops.export_scene.gltf(filepath=args['out'], export_format='GLB', export_extras=True, export_morph=True, export_morph_normal=True, export_materials='EXPORT', export_vertex_color='ACTIVE', export_all_vertex_colors=True, export_yup=True, export_image_format='JPEG')
 print('VARIANT OK', args['out'])

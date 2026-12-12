@@ -1,0 +1,1 @@
+{"name": "m5", "warps": [{"c": [0, -0.15, 1.47], "r": 0.1, "s": [1.06, 1.0, 0.97]}], "skin": [205, 160, 128], "hair_color": "22,20,20", "hair": {"obj": "culturalibre_hair_05/hair_05.obj", "tex": "culturalibre_hair_05/hair_05.png", "params": {"sx": 1.15, "sy": 1.08, "dz": 0.0}}, "suit": {"jacket": [30, 34, 48], "tie": [60, 100, 150], "stripe": [80, 120, 170]}}
