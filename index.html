@@ -267,7 +267,7 @@ function prepModel(gltf, key) {
   gltf.scene.traverse(o => { if (o.isMesh) holders.push(o); });
   for (const m of holders) {
     const mname = m.material?.name || '';
-    const look = LOOK_Q || LOOK[key] || 'ink';
+    const look = LOOK_Q || LOOK[key] || (mname.startsWith('W_') ? 'smooth' : 'ink');   // new cast: smooth film look (decided Dec 2026)
     if (mname.startsWith('W_')) {               // Snow-style textured model
       if (m.morphTargetDictionary) { morphMeshes.push(m); m.morphTargetInfluences.fill(0); }
       if (look === 'smooth') { m.material.roughness = Math.max(.5, m.material.roughness ?? .6); m.material.metalness = 0; continue; }
