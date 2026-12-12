@@ -86,6 +86,11 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 panel.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color().setRGB(0.05, 0.055, 0.07, THREE.LinearSRGBColorSpace);
+{ const hemi = new THREE.HemisphereLight(0xdfe6ff, 0x4a3f3a, 1.1); scene.add(hemi);
+  const key = new THREE.DirectionalLight(0xfff1e0, 2.4); key.position.set(-1.2, 2.2, 2.0); scene.add(key);
+  const rim = new THREE.DirectionalLight(0xbcd2ff, 1.4); rim.position.set(1.5, 1.8, -1.5); scene.add(rim);
+  const fill = new THREE.DirectionalLight(0xffffff, 0.6); fill.position.set(1.2, 1.2, 2.0); scene.add(fill); }
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 const camera = new THREE.PerspectiveCamera(28.8, 1, 0.01, 20);
 const target = new THREE.Vector3(0, 1.45, 0.04);
 camera.position.set(0, 1.56, 1.34); camera.lookAt(target);
@@ -130,9 +135,21 @@ const TOON = {
   Glasses_M:  [[40,36,40],[28,25,28],[17,15,17], .60, .20],
   Mustache_M: [[122,106,94],[85,74,65],[53,46,41], .60, .20],
   Rib_M:      [[120,120,120],[84,84,84],[52,52,52], .60, .20],
+  // Blender Studio "Snow" (textured: colours come from the texture, these are the band thresholds)
+  W_skin:  [[255,255,255],[200,200,200],[140,140,140], .58, .12],
+  W_hair:  [[255,255,255],[200,200,200],[140,140,140], .62, .22],
+  W_shirt: [[255,255,255],[200,200,200],[140,140,140], .60, .20],
+  W_eyes:  [[255,255,255],[230,230,230],[200,200,200], .25, .06],
+  W_teeth: [[226,218,200],[186,176,160],[140,130,118], .40, .10],
+  W_gums:  [[170,80,84],[120,54,60],[80,34,40], .50, .15],
+  W_tongue:[[176,84,88],[126,58,62],[84,36,40], .50, .15],
 };
+// models that can be drawn in their own smooth (film) shading instead of comic ink; ?look=ink|smooth overrides
+const LOOK = { snow: 'smooth' };
+const LOOK_Q = new URLSearchParams(location.search).get('look');
+const INK_PUSH = { W_skin: .0024, W_hair: .0018, W_shirt: .0030 };
 // each attendee's own colours: material overrides, iris colours and skin-paint tints (match the Blender files)
-const PAL = {"linda":{"mat":{"Skin_Face_F":[[200,142,104],[152,98,70],[98,60,44]],"HairF":[[56,40,34],[39,28,23],[23,16,14]],"HairF_Hi":[[104,76,62],[72,53,43],[43,31,26]],"HairF_Lo":[[40,29,25],[28,20,17],[16,12,10]],"HairF_Deep":[[25,18,16],[17,12,11],[10,7,6]],"Brow_F":[[44,31,27],[30,21,18],[19,13,11]],"Top_F":[[52,66,108],[36,46,75],[22,29,47]],"Glasses_M":[[58,40,34],[40,28,23],[25,17,14]]},"iris":[[92,58,34],[40,24,14]]},"nina":{"mat":{"Skin_Face_F":[[232,184,152],[190,136,108],[126,84,66]],"HairF":[[150,72,40],[105,50,28],[63,30,16]],"HairF_Hi":[[198,112,62],[138,78,43],[83,47,26]],"HairF_Lo":[[112,52,30],[78,36,21],[47,21,12]],"HairF_Deep":[[72,32,20],[50,22,14],[30,13,8]],"Brow_F":[[118,62,40],[82,43,28],[51,27,17]],"Top_F":[[46,96,70],[32,67,49],[20,42,30]]},"iris":[[88,128,82],[38,66,40]]},"rachel":{"mat":{"Skin_Face_F":[[178,120,86],[136,86,60],[88,54,40]],"HairF":[[66,44,34],[46,30,23],[27,18,14]],"HairF_Hi":[[146,100,64],[102,70,44],[61,42,26]],"HairF_Lo":[[48,32,26],[33,22,18],[20,13,10]],"HairF_Deep":[[28,19,16],[19,13,11],[11,7,6]],"Brow_F":[[44,30,24],[30,21,16],[19,13,10]],"Top_F":[[122,38,52],[85,26,36],[53,16,22]]},"iris":[[84,52,30],[36,22,12]]},"jess":{"mat":{"Skin_Face_F":[[236,198,170],[196,150,124],[132,94,78]],"HairF":[[30,28,32],[21,19,22],[12,11,13]],"HairF_Hi":[[84,84,100],[58,58,70],[35,35,42]],"HairF_Lo":[[22,20,24],[15,14,16],[9,8,10]],"HairF_Deep":[[12,11,13],[8,7,9],[5,4,5]],"Brow_F":[[34,30,32],[23,21,22],[14,13,14]],"Top_F":[[116,156,198],[81,109,138],[51,68,87]]},"iris":[[70,46,30],[30,20,12]]},"paul":{"mat":{"Skin_Face":[[232,182,150],[182,122,92],[120,76,58]],"Hair":[[128,112,100],[89,78,70],[53,47,42]],"HairHi":[[178,166,156],[124,116,109],[74,69,65]],"HairLo":[[92,80,72],[64,56,50],[38,33,30]],"HairDeep":[[62,54,50],[43,37,35],[26,22,21]],"Brow":[[96,80,70],[67,56,49],[42,35,30]],"Coat_v1":[[74,78,88],[51,54,61],[32,34,38]],"Shirt_v2":[[232,234,238],[171,173,176],[111,112,114]],"Tie_v3":[[120,36,52],[84,25,36],[52,15,22]],"Mustache_M":[[122,106,94],[85,74,65],[53,46,41]]},"iris":[[110,84,50],[56,40,24]],"paint":{"stub":[0.2,0.165,0.145],"stubSh":[0.2,0.165,0.145],"dot":[0.2,0.165,0.145],"k":0.25}},"marcus":{"mat":{"Skin_Face":[[146,98,70],[106,66,46],[66,40,30]],"Hair":[[40,36,36],[28,25,25],[16,15,15]],"HairHi":[[76,70,70],[53,49,49],[31,29,29]],"HairLo":[[30,27,27],[21,18,18],[12,11,11]],"HairDeep":[[19,17,17],[13,11,11],[7,7,7]],"Brow":[[36,30,28],[25,21,19],[15,13,12]],"Shirt_v2":[[176,136,60],[123,95,42],[77,59,26]],"Rib_M":[[144,111,49],[100,77,34],[63,48,21]],"Glasses_M":[[30,28,30],[21,19,21],[13,12,13]]},"iris":[[70,46,28],[30,20,12]],"paint":{"stub":[0.03,0.024,0.022],"stubSh":[0.03,0.024,0.022],"dot":[0.01,0.008,0.008],"k":0.8,"blush":[0.26,0.09,0.06],"blushSh":[0.17,0.05,0.035]}},"kyle":{"mat":{"Skin_Face":[[238,194,164],[190,136,108],[126,84,66]],"Hair":[[176,136,84],[123,95,58],[73,57,35]],"HairHi":[[214,180,124],[149,125,86],[89,75,52]],"HairLo":[[134,100,60],[93,70,42],[56,42,25]],"HairDeep":[[92,66,40],[64,46,28],[38,27,16]],"Brow":[[140,104,66],[98,72,46],[61,45,29]],"Shirt_v2":[[46,62,104],[32,43,72],[20,27,45]],"Rib_M":[[37,50,85],[25,35,59],[16,22,37]]},"iris":[[92,128,150],[52,78,98]]},"dale":{"mat":{}}};
+const PAL = {"linda":{"mat":{"Skin_Face_F":[[200,142,104],[152,98,70],[98,60,44]],"HairF":[[56,40,34],[39,28,23],[23,16,14]],"HairF_Hi":[[104,76,62],[72,53,43],[43,31,26]],"HairF_Lo":[[40,29,25],[28,20,17],[16,12,10]],"HairF_Deep":[[25,18,16],[17,12,11],[10,7,6]],"Brow_F":[[44,31,27],[30,21,18],[19,13,11]],"Top_F":[[52,66,108],[36,46,75],[22,29,47]],"Glasses_M":[[58,40,34],[40,28,23],[25,17,14]]},"iris":[[92,58,34],[40,24,14]]},"nina":{"mat":{"Skin_Face_F":[[232,184,152],[190,136,108],[126,84,66]],"HairF":[[150,72,40],[105,50,28],[63,30,16]],"HairF_Hi":[[198,112,62],[138,78,43],[83,47,26]],"HairF_Lo":[[112,52,30],[78,36,21],[47,21,12]],"HairF_Deep":[[72,32,20],[50,22,14],[30,13,8]],"Brow_F":[[118,62,40],[82,43,28],[51,27,17]],"Top_F":[[46,96,70],[32,67,49],[20,42,30]]},"iris":[[88,128,82],[38,66,40]]},"rachel":{"mat":{"Skin_Face_F":[[178,120,86],[136,86,60],[88,54,40]],"HairF":[[66,44,34],[46,30,23],[27,18,14]],"HairF_Hi":[[146,100,64],[102,70,44],[61,42,26]],"HairF_Lo":[[48,32,26],[33,22,18],[20,13,10]],"HairF_Deep":[[28,19,16],[19,13,11],[11,7,6]],"Brow_F":[[44,30,24],[30,21,16],[19,13,10]],"Top_F":[[122,38,52],[85,26,36],[53,16,22]]},"iris":[[84,52,30],[36,22,12]]},"jess":{"mat":{"Skin_Face_F":[[236,198,170],[196,150,124],[132,94,78]],"HairF":[[30,28,32],[21,19,22],[12,11,13]],"HairF_Hi":[[84,84,100],[58,58,70],[35,35,42]],"HairF_Lo":[[22,20,24],[15,14,16],[9,8,10]],"HairF_Deep":[[12,11,13],[8,7,9],[5,4,5]],"Brow_F":[[34,30,32],[23,21,22],[14,13,14]],"Top_F":[[116,156,198],[81,109,138],[51,68,87]]},"iris":[[70,46,30],[30,20,12]]},"paul":{"mat":{"Skin_Face":[[232,182,150],[182,122,92],[120,76,58]],"Hair":[[128,112,100],[89,78,70],[53,47,42]],"HairHi":[[178,166,156],[124,116,109],[74,69,65]],"HairLo":[[92,80,72],[64,56,50],[38,33,30]],"HairDeep":[[62,54,50],[43,37,35],[26,22,21]],"Brow":[[96,80,70],[67,56,49],[42,35,30]],"Coat_v1":[[74,78,88],[51,54,61],[32,34,38]],"Shirt_v2":[[232,234,238],[171,173,176],[111,112,114]],"Tie_v3":[[120,36,52],[84,25,36],[52,15,22]],"Mustache_M":[[122,106,94],[85,74,65],[53,46,41]]},"iris":[[110,84,50],[56,40,24]],"paint":{"stub":[0.2,0.165,0.145],"stubSh":[0.2,0.165,0.145],"dot":[0.2,0.165,0.145],"k":0.25}},"marcus":{"mat":{"Skin_Face":[[146,98,70],[106,66,46],[66,40,30]],"Hair":[[40,36,36],[28,25,25],[16,15,15]],"HairHi":[[76,70,70],[53,49,49],[31,29,29]],"HairLo":[[30,27,27],[21,18,18],[12,11,11]],"HairDeep":[[19,17,17],[13,11,11],[7,7,7]],"Brow":[[36,30,28],[25,21,19],[15,13,12]],"Shirt_v2":[[176,136,60],[123,95,42],[77,59,26]],"Rib_M":[[144,111,49],[100,77,34],[63,48,21]],"Glasses_M":[[30,28,30],[21,19,21],[13,12,13]]},"iris":[[70,46,28],[30,20,12]],"paint":{"stub":[0.03,0.024,0.022],"stubSh":[0.03,0.024,0.022],"dot":[0.01,0.008,0.008],"k":0.8,"blush":[0.26,0.09,0.06],"blushSh":[0.17,0.05,0.035]}},"kyle":{"mat":{"Skin_Face":[[238,194,164],[190,136,108],[126,84,66]],"Hair":[[176,136,84],[123,95,58],[73,57,35]],"HairHi":[[214,180,124],[149,125,86],[89,75,52]],"HairLo":[[134,100,60],[93,70,42],[56,42,25]],"HairDeep":[[92,66,40],[64,46,28],[38,27,16]],"Brow":[[140,104,66],[98,72,46],[61,45,29]],"Shirt_v2":[[46,62,104],[32,43,72],[20,27,45]],"Rib_M":[[37,50,85],[25,35,59],[16,22,37]]},"iris":[[92,128,150],[52,78,98]]},"dale":{"mat":{}},"greg":{"mat":{"Skin_Face":[[120,80,58],[88,56,40],[56,34,26]],"Hair":[[70,66,66],[49,46,46],[29,27,27]],"HairHi":[[130,126,126],[91,88,88],[54,52,52]],"HairLo":[[50,46,46],[35,32,32],[21,19,19]],"HairDeep":[[30,28,28],[21,19,19],[12,11,11]],"Brow":[[34,28,26],[24,20,18],[14,12,11]],"Coat_v1":[[64,66,72],[45,46,50],[28,29,31]],"Shirt_v2":[[236,236,240],[176,176,182],[114,114,120]],"Glasses_M":[[30,28,30],[21,19,21],[13,12,13]]},"iris":[[70,46,28],[30,20,12]],"paint":{"stub":[0.03,0.024,0.022],"stubSh":[0.03,0.024,0.022],"dot":[0.01,0.008,0.008],"k":0.6,"blush":[0.2,0.08,0.05],"blushSh":[0.14,0.05,0.035]}},"alan":{"mat":{"Skin_Face":[[240,200,172],[192,140,112],[128,88,70]],"Hair":[[120,84,52],[84,59,36],[50,35,22]],"HairHi":[[170,126,84],[119,88,59],[71,53,35]],"HairLo":[[90,62,40],[63,43,28],[38,26,17]],"HairDeep":[[60,40,26],[42,28,18],[25,17,11]],"Brow":[[96,66,42],[67,46,29],[40,28,18]],"Shirt_v2":[[200,222,206],[146,170,154],[92,112,100]],"Tie_v3":[[36,56,96],[25,39,67],[15,23,40]]},"iris":[[96,124,80],[50,70,40]]},"victor":{"mat":{"Skin_Face":[[222,170,128],[172,118,86],[112,72,52]],"Hair":[[36,32,32],[25,22,22],[15,13,13]],"HairHi":[[80,76,76],[56,53,53],[33,32,32]],"HairLo":[[26,23,23],[18,16,16],[11,10,10]],"HairDeep":[[16,14,14],[11,10,10],[7,6,6]],"Brow":[[30,26,24],[21,18,17],[13,11,10]],"Coat_v1":[[34,42,58],[24,29,41],[14,18,24]],"Shirt_v2":[[232,232,236],[171,171,176],[111,111,114]],"Tie_v3":[[150,110,40],[105,77,28],[63,46,17]]},"iris":[[60,40,26],[26,17,10]],"paint":{"stub":[0.08,0.06,0.05],"stubSh":[0.06,0.045,0.04],"dot":[0.03,0.022,0.02],"k":0.95}}};
 const FLAT = {
   Ink_Line: lin(0.022,0.018,0.022), MouthInside: lin(0.09,0.025,0.03), Teeth: lin(0.78,0.74,0.66),
   BadgeBand: srgb(22,40,108), Txt_White: srgb(250,250,250), Txt_Dark: srgb(30,30,36),
@@ -148,8 +165,9 @@ const VERT = `
 #include <color_pars_vertex>
 #include <morphtarget_pars_vertex>
 uniform float uPush;
-varying vec3 vN; varying vec3 vW;
+varying vec3 vN; varying vec3 vW; varying vec2 vUv;
 void main(){
+  vUv = uv;
   #include <color_vertex>
   #include <morphinstance_vertex>
   #include <morphcolor_vertex>
@@ -167,7 +185,8 @@ const FRAG = `
 uniform vec3 uBase, uShadow, uDeep, uL0, uL1, uL2, uE; uniform float uT1, uT2, uMode;
 uniform vec3 uIrisC; uniform vec3 cTop, cLow, cRing, cPupil;
 uniform vec3 uStub, uStubSh, uDot, uBlush, uBlushSh; uniform float uStubK;
-varying vec3 vN; varying vec3 vW;
+uniform sampler2D uMap; uniform float uHasMap;
+varying vec3 vN; varying vec3 vW; varying vec2 vUv;
 #include <color_pars_fragment>
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
 void main(){
@@ -190,8 +209,10 @@ void main(){
       sh = mix(sh, uStubSh, p.r*uStubK); sh = mix(sh, vec3(.33,.20,.25), p.g*.6); sh = mix(sh, uBlushSh, p.b*.3);
     }
     #endif
+    vec3 deep = uDeep;
+    if (uHasMap > 0.5) { vec3 t = texture2D(uMap, vUv).rgb; base = t; sh = t * vec3(.70,.64,.66); deep = t * vec3(.46,.40,.44); }
     col = lum > uT1 ? base : sh;
-    if (lum < uT2) col = uDeep;
+    if (lum < uT2) col = deep;
     #ifdef USE_COLOR
     if (uMode > 0.5 && uMode < 1.5) {
       vec3 q = vW * 893.0; vec3 c = floor(q); vec3 f = fract(q) - 0.5;
@@ -221,6 +242,7 @@ function toonMat(name, mode = 0, vertexColors = false, key = '') {
       uIrisC: { value: new THREE.Vector3() },
       cTop: { value: iris[0] }, cLow: { value: iris[1] }, cRing: { value: iris[2] }, cPupil: { value: srgb(10,10,14) },
       uStub: { value: v3(pt.stub, [.47,.42,.42]) }, uStubSh: { value: v3(pt.stubSh, [.30,.26,.28]) }, uDot: { value: v3(pt.dot, [.16,.13,.14]) },
+      uMap: { value: null }, uHasMap: { value: 0 },
       uBlush: { value: v3(pt.blush, [.80,.42,.36]) }, uBlushSh: { value: v3(pt.blushSh, [.55,.25,.22]) }, uStubK: { value: pt.k ?? .22 },
     },
   });
@@ -245,6 +267,16 @@ function prepModel(gltf, key) {
   gltf.scene.traverse(o => { if (o.isMesh) holders.push(o); });
   for (const m of holders) {
     const mname = m.material?.name || '';
+    const look = LOOK_Q || LOOK[key] || 'ink';
+    if (mname.startsWith('W_')) {               // Snow-style textured model
+      if (m.morphTargetDictionary) { morphMeshes.push(m); m.morphTargetInfluences.fill(0); }
+      if (look === 'smooth') { m.material.roughness = Math.max(.5, m.material.roughness ?? .6); m.material.metalness = 0; continue; }
+      const map = m.material.map; m.material = toonMat(mname, 0, false, key);
+      if (map) { m.material.uniforms.uMap.value = map; m.material.uniforms.uHasMap.value = 1; }
+      const push = INK_PUSH[mname] || 0;
+      if (push) { const o = new THREE.Mesh(m.geometry, outlineMat(push)); if (m.morphTargetInfluences) o.morphTargetInfluences = m.morphTargetInfluences; o.morphTargetDictionary = m.morphTargetDictionary; m.parent.add(o); o.position.copy(m.position); o.quaternion.copy(m.quaternion); o.scale.copy(m.scale); }
+      continue;
+    }
     const node = m.parent && !m.parent.isScene && m.parent.userData?.outline !== undefined ? m.parent : m;
     const push = node.userData?.outline || 0;
     const mode = mname.startsWith('Skin_Face') ? 1 : mname === 'EyeWhite' ? 2 : mname === 'Iris_v14' ? 3 : 0;
@@ -294,9 +326,11 @@ resize();
 
 // ---------- face controls ----------
 const face = { jawOpen: 0, mouthWide: 0, mouthRound: 0, mouthPress: 0, mouthFV: 0, blink: 0 };
+const BASE_MORPH = { relax: 0.55 };   // resting expression on models that have these keys (Snow: half-relaxed lids)
 function applyFace() {
   for (const m of morphMeshes) {
     const d = m.morphTargetDictionary, inf = m.morphTargetInfluences;
+    for (const k in BASE_MORPH) if (d[k] !== undefined) inf[d[k]] = BASE_MORPH[k] * (1 - face.blink);
     for (const k in face) if (d[k] !== undefined) inf[d[k]] = face[k];
   }
 }
@@ -771,7 +805,7 @@ $('file').addEventListener('change', async (ev) => {
 // offline stepping for recording test clips
 async function recordPrep() { showTitle(false); lineEnv = await loadLine(); manualClock = 0; startLine(0); }
 function recordStep(ms) { manualClock += ms; step(performance.now(), ms / 1000); }
-window.__dale = { face, gaze, PARTS, setBrow: (v) => { browT = v; }, showTitle, setPersona, showModel, swapTo, addSegments, speakerFromAudio, getSpeaker: () => speaker, rig, recordPrep, recordStep, tl: () => timeline, fakeConv: (on) => { conv = on ? { getOutputVolume: () => 0.5, getOutputByteFrequencyData: () => new Uint8Array(64).fill(90) } : null; showCoach(); } };
+window.__dale = { loadShow: async (k) => { await loadChar(k); showModel(k); }, face, gaze, PARTS, setBrow: (v) => { browT = v; }, showTitle, setPersona, showModel, swapTo, addSegments, speakerFromAudio, getSpeaker: () => speaker, rig, recordPrep, recordStep, tl: () => timeline, fakeConv: (on) => { conv = on ? { getOutputVolume: () => 0.5, getOutputByteFrequencyData: () => new Uint8Array(64).fill(90) } : null; showCoach(); } };
 }
 </script>
 </body>

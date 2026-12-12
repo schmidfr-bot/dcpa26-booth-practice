@@ -18,3 +18,9 @@ npx @gltf-transform/cli meshopt chars/NAME.glb chars/NAME.glb --level medium
 Keep every part at identity transform in Blender (apply transforms before export); the page reads the `outline` custom property on each part as before.
 
 Open the GitHub Pages link, press **Start practice** and allow the microphone.
+
+## Snow (test)
+
+`chars/snow.glb` is built from the Blender Studio "Snow" rig with `tools/bake_snow.py`, which bakes his face-rig poses into shape keys and exports a web bust. Open the page with `?look=smooth` or `?look=ink` to compare styles. `tools/variant.py` scripts variants (reshape, recolour, swap parts).
+
+Credit: Snow Rig (CC) Blender Foundation | studio.blender.org, licensed [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/).
