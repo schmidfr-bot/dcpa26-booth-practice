@@ -360,7 +360,7 @@ rig.position.copy(neckPivot);
 resize();
 
 // ---------- face controls ----------
-const face = { jawOpen: 0, mouthWide: 0, mouthRound: 0, mouthPress: 0, mouthFV: 0, blink: 0 };
+const face = { jawOpen: 0, mouthWide: 0, mouthRound: 0, mouthPress: 0, mouthFV: 0, blink: 0, cornerWide: 0, cornerNarrow: 0, upperUp: 0, lowerDown: 0, pucker: 0 };
 const BASE_MORPH = { relax: 0.55 };
 const EXPR = { smile: 0, browUp: 0 };
 const NEW_MOUTH = { jawOpen: 0.6, mouthWide: 0.45, mouthRound: 0.85 };   // expression layer on top of speech (new cast)   // resting expression on models that have these keys (Snow: half-relaxed lids)
@@ -369,7 +369,7 @@ function applyFace() {
     const d = m.morphTargetDictionary, inf = m.morphTargetInfluences;
     for (const k in BASE_MORPH) if (d[k] !== undefined) inf[d[k]] = BASE_MORPH[k] * (1 - face.blink);
     for (const k in EXPR) if (d[k] !== undefined) inf[d[k]] = EXPR[k];
-    const gain = d.relax !== undefined ? NEW_MOUTH : null;   // new cast: smaller jaw, gentler wide shape
+    const gain = d.relax !== undefined && d.cornerWide === undefined ? NEW_MOUTH : null;   // full lip rig (V2) is tuned directly   // new cast: smaller jaw, gentler wide shape
     for (const k in face) if (d[k] !== undefined) inf[d[k]] = face[k] * (gain?.[k] ?? 1);
   }
 }
@@ -394,7 +394,26 @@ const V = {
   RR:  { jawOpen: 0.28, mouthRound: 0.50 },      // r
   KK:  { jawOpen: 0.44, mouthWide: 0.15 },       // k g c(hard) q
 };
-const KEYS = ['jawOpen', 'mouthWide', 'mouthRound', 'mouthPress', 'mouthFV'];
+// Full lip rig (Snow-based cast): separate lip controls, so vowels open with the lips, not only the jaw.
+const V2 = {
+  rest: {},
+  AA:  { jawOpen: 0.50, upperUp: 0.30, lowerDown: 0.45 },
+  AH:  { jawOpen: 0.36, upperUp: 0.20, lowerDown: 0.30 },
+  EE:  { jawOpen: 0.20, cornerWide: 0.70, upperUp: 0.45, lowerDown: 0.35 },
+  OO:  { jawOpen: 0.30, mouthRound: 0.60, pucker: 0.35 },
+  WW:  { jawOpen: 0.06, pucker: 0.90 },
+  SH:  { jawOpen: 0.10, pucker: 0.50, upperUp: 0.45, lowerDown: 0.40 },
+  MBP: { mouthPress: 0.90 },
+  FV:  { jawOpen: 0.05, mouthFV: 0.90, upperUp: 0.20 },
+  TT:  { jawOpen: 0.16, upperUp: 0.35, lowerDown: 0.30, cornerWide: 0.20 },
+  DN:  { jawOpen: 0.18, upperUp: 0.25, lowerDown: 0.22, cornerWide: 0.25 },
+  SS:  { jawOpen: 0.07, cornerWide: 0.45, upperUp: 0.40, lowerDown: 0.45 },
+  RR:  { jawOpen: 0.14, pucker: 0.45, cornerNarrow: 0.30 },
+  KK:  { jawOpen: 0.28, upperUp: 0.20, lowerDown: 0.20, cornerWide: 0.10 },
+};
+const ROUNDED = new Set(['OO', 'WW', 'SH', 'RR']);
+const hasLipRig = () => morphMeshes.some(m => m.morphTargetDictionary.cornerWide !== undefined);
+const KEYS = ['jawOpen', 'mouthWide', 'mouthRound', 'mouthPress', 'mouthFV', 'cornerWide', 'cornerNarrow', 'upperUp', 'lowerDown', 'pucker'];
 const CLOSERS = new Set(['MBP', 'FV']);
 // Spell-outs so acronyms move the mouth the way they are spoken
 const SPOKEN = [[/\bCPA\.com\b/gi, 'see pee ay dot com'], [/\bCPA\b/g, 'see pee ay'], [/\bDCPA26\b/gi, 'dee see pee ay twenty six'], [/\bCAS\b/g, 'kass']];
@@ -509,7 +528,9 @@ function visemeAt(t) {
   // drop old events
   while (timeline.length && timeline[0].t1 < t - 400) timeline.shift();
   let cur = null;
-  for (const e of timeline) { if (e.t0 <= t && t < e.t1) cur = e; if (e.t0 > t) break; }
+  let nxt = null;
+  for (const e of timeline) { if (e.t0 <= t && t < e.t1) cur = e; if (e.t0 > t) { nxt = e; break; } }
+  if (cur) cur.next = nxt;
   return cur;
 }
 
@@ -556,10 +577,18 @@ function updateMouth(tClock, dt) {
     // the coach is an off-screen narrator: Dale listens with his mouth closed, the coach badge shows the voice
     coachBars.forEach((b, i) => { b.style.height = (4 + 18 * Math.min(1, level * (1.4 - 0.25 * Math.abs(i - 2)) * (0.75 + 0.25 * Math.sin(tClock / 90 + i * 1.7)))) + 'px'; });
   } else if (usingText) {
-    const pose = e ? (V[e.v] || {}) : {};
+    const lip = hasLipRig(), TBL = lip ? V2 : V;
+    const pose = e ? (TBL[e.v] || {}) : {};
     // loudness scales how far the jaw opens (emphasis), within limits
     const loud = Math.min(MOUTH_MAX, 0.85 + level * 1.4);
-    for (const k in pose) mtarget[k] = k === 'jawOpen' ? pose[k] * loud : pose[k];
+    for (const k in pose) mtarget[k] = k === 'jawOpen' ? pose[k] * (lip ? Math.min(1.25, loud) : loud) : pose[k];
+    if (lip && e && e.next && e.next.v !== 'rest') {
+      // coarticulation: late in a sound the lips already lean toward the next one (rounding leans in earliest)
+      const u = (tClock - e.t0) / Math.max(1, e.t1 - e.t0);
+      const nx = TBL[e.next.v] || {};
+      const w = Math.max(0, Math.min(1, (u - (ROUNDED.has(e.next.v) ? 0.25 : 0.55)) / 0.45)) * 0.4;
+      if (w > 0) for (const k of KEYS) mtarget[k] += ((nx[k] || 0) - mtarget[k]) * w;
+    }
     // rest means rest: mouth closes and stays closed through the pause
   } else if (level > 0.04) {
     // fallback when no text timing arrives: loudness + tone, with gentle variation
