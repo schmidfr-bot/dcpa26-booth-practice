@@ -298,6 +298,7 @@ function prepModel(gltf, key) {
         // the inside of the mouth should read dark, like a film character, not a lit pink box
         if (mname === 'W_tongue' || mname === 'W_gums') { m.material.color.multiplyScalar(0.32); m.material.roughness = 0.9; }
         if (mname === 'W_teeth') { m.material.color.multiplyScalar(0.78); }
+        if (mname === 'W_suit') m.material.side = THREE.DoubleSide;   // sleeve and hem openings show cloth inside, not a see-through gap
         continue;
       }
       const map = m.material.map; m.material = toonMat(mname, 0, false, key);
@@ -669,6 +670,7 @@ fetch('anim/clips.json').then(r => r.ok ? r.json() : null).then(d => { if (!d) r
 const TALK_CLIPS = ['talking', 'talking_1', 'talking_3'];   // talking_2 turns away from the learner too much
 const IDLE_CLIPS = ['breathing_idle', 'idle'];
 const NOD_CLIPS = ['acknowledging', 'head_nod_yes'];
+const CLIP_SPEED = { talking: 0.75, talking_1: 0.75, talking_3: 0.75, shrugging: 0.8 };
 const mo = { cur: null, prev: null, fade: 1, fadeLen: 0.5, talkHold: 0, mode: 'idle', nextNod: 4 };
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qp = new THREE.Quaternion(), _qi = new THREE.Quaternion();
 function modelQ(o, root, out) { out.identity(); const ch = []; for (let x = o; x && x !== root; x = x.parent) ch.push(x); for (let i = ch.length - 1; i >= 0; i--) out.multiply(ch[i].quaternion); return out; }
@@ -692,7 +694,7 @@ function clipLife(dt, talk, B, root) {
   const end = mo.cur && mo.cur.t > mo.cur.c.dur - mo.fadeLen;
   if (talking && (mo.mode !== 'talk' || end)) {
     mo.mode = 'talk'; const pool = TALK_CLIPS.filter(n => CLIPS.clips[n] && n !== mo.cur?.name);
-    playClip(Math.random() < 0.12 && CLIPS.clips.shrugging ? 'shrugging' : pool[Math.floor(Math.random() * pool.length)], 0.45);
+    playClip(Math.random() < 0.12 && CLIPS.clips.shrugging ? 'shrugging' : pool[Math.floor(Math.random() * pool.length)], 0.8);
   } else if (!talking && (mo.mode === 'talk' || !mo.cur || end)) {
     mo.mode = 'idle'; mo.nextNod = body.t + 3 + Math.random() * 4;
     playClip(IDLE_CLIPS[Math.floor(Math.random() * IDLE_CLIPS.length)], 0.6);
@@ -701,7 +703,9 @@ function clipLife(dt, talk, B, root) {
     playClip(NOD_CLIPS[Math.floor(Math.random() * NOD_CLIPS.length)], 0.35);
   }
   if (mo.mode === 'nod' && end) { mo.mode = 'idle'; playClip(IDLE_CLIPS[0], 0.5); }
-  mo.cur.t += dt; if (mo.prev) mo.prev.t = Math.min(mo.prev.t + dt, mo.prev.c.dur);
+  // mocap plays a little slower than recorded: calmer, more deliberate gestures
+  const sp = n => CLIP_SPEED[n] ?? 0.9;
+  mo.cur.t += dt * sp(mo.cur.name); if (mo.prev) mo.prev.t = Math.min(mo.prev.t + dt * sp(mo.prev.name), mo.prev.c.dur);
   mo.fade = Math.min(1, mo.fade + dt / mo.fadeLen);
   const w = mo.fade * mo.fade * (3 - 2 * mo.fade), amp = REDUCED ? 0.3 : 1;
   // apply parent before child (bones list is in hierarchy order)
@@ -711,7 +715,9 @@ function clipLife(dt, talk, B, root) {
     if (mo.prev && w < 1) { sampleClip(mo.prev, i, _qa); _qb.copy(_qa.slerp(_qb, w)); }
     const a = amp * (i === 3 || i === 4 ? 0.75 : 1);           // keep the face toward the learner
     if (a < 1) _qb.slerp(_qi.identity(), 1 - a);
-    const target = _qb.multiply(x.rest);                       // world-space delta on top of the rest orientation
+    // follow-through: each bone trails its target slightly, so quick mocap snaps become smooth arcs
+    if (!x.s) x.s = _qb.clone(); else x.s.slerp(_qb, 1 - Math.exp(-dt * (i < 5 ? 7 : 9)));
+    const target = _qb.copy(x.s).multiply(x.rest);                       // world-space delta on top of the rest orientation
     modelQ(x.b.parent, root, _qp).invert();
     x.b.quaternion.copy(_qp.multiply(target));
   });
