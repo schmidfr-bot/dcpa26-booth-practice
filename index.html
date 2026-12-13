@@ -19,7 +19,7 @@ body{margin:0;background:var(--panel);color:var(--cream);font:16px/1.5 Inter,sys
 .wrap{width:min(100%,760px);flex:1;display:flex;flex-direction:column;padding:16px;gap:14px}
 .panel{position:relative;flex:1;min-height:420px;background:var(--bg);border:4px solid var(--ink);border-radius:6px;box-shadow:6px 6px 0 var(--ink);overflow:hidden}
 .panel canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
-.panel::after{content:'';position:absolute;z-index:1;left:0;right:0;bottom:0;height:16%;background:linear-gradient(to bottom,rgba(13,14,18,0),var(--bg) 85%);pointer-events:none}
+.panel::after{content:'';position:absolute;z-index:1;left:0;right:0;bottom:0;height:16%;background:linear-gradient(to bottom,rgba(206,210,216,0),#CED2D8 85%);pointer-events:none}
 .cap{display:none;position:absolute;left:14px;top:14px;max-width:70%;background:var(--cream);color:var(--ink);border:3px solid var(--ink);padding:6px 12px 7px;font:700 15px/1.25 "Inter Tight",sans-serif}
 .cap small{display:block;font:500 13px/1.3 Inter,sans-serif;color:#45424c}
 .bubble{position:absolute;z-index:3;right:14px;bottom:26px;left:30%;max-height:40%;overflow:auto;background:var(--cream);color:var(--ink);border:3px solid var(--ink);border-radius:18px;padding:8px 14px;font:500 15px/1.35 Inter,sans-serif;display:none}
@@ -88,23 +88,14 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color().setRGB(0.05, 0.055, 0.07, THREE.LinearSRGBColorSpace);
 // CPA.com-style backdrop: navy to blue gradient, a soft glow behind the speaker, soft purple wave lines and out-of-focus office lights
 function brandBackdrop() {
+  // light grey studio backdrop (Frank, Dec 2026): soft white glow behind the character, gentle vignette
   const W = 1600, H = 1000, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-  let gr = g.createLinearGradient(0, 0, W, H); gr.addColorStop(0, '#0B1850'); gr.addColorStop(0.55, '#0F206C'); gr.addColorStop(1, '#1E2F9A');
+  let gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#EEF0F3'); gr.addColorStop(0.6, '#E3E6EA'); gr.addColorStop(1, '#CED2D8');
   g.fillStyle = gr; g.fillRect(0, 0, W, H);
-  gr = g.createRadialGradient(W * 0.5, H * 0.42, 40, W * 0.5, H * 0.45, W * 0.55); gr.addColorStop(0, 'rgba(120,150,255,0.38)'); gr.addColorStop(1, 'rgba(120,150,255,0)');
+  gr = g.createRadialGradient(W * 0.5, H * 0.4, 30, W * 0.5, H * 0.45, W * 0.5); gr.addColorStop(0, 'rgba(255,255,255,0.75)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = gr; g.fillRect(0, 0, W, H);
-  // out-of-focus window lights, like an office far behind
-  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  g.filter = 'blur(18px)';
-  for (let i = 0; i < 26; i++) { const x = rnd() * W, y = H * (0.15 + rnd() * 0.5), r = 18 + rnd() * 46; g.fillStyle = `rgba(${170 + rnd() * 60 | 0},${180 + rnd() * 50 | 0},255,${0.05 + rnd() * 0.1})`; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
-  g.filter = 'none';
-  // soft wave lines
-  g.lineWidth = 2;
-  for (let k = 0; k < 7; k++) {
-    g.strokeStyle = k % 3 === 0 ? 'rgba(138,77,255,0.35)' : 'rgba(150,175,255,0.18)'; g.beginPath();
-    for (let x = 0; x <= W; x += 8) { const y = H * 0.78 + k * 16 + Math.sin(x / 210 + k * 0.6) * (26 + k * 4) + Math.sin(x / 90 + k) * 6; x ? g.lineTo(x, y) : g.moveTo(x, y); }
-    g.stroke();
-  }
+  gr = g.createRadialGradient(W * 0.5, H * 0.5, W * 0.35, W * 0.5, H * 0.5, W * 0.8); gr.addColorStop(0, 'rgba(60,70,90,0)'); gr.addColorStop(1, 'rgba(60,70,90,0.18)');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 const BRAND_BG = brandBackdrop();
@@ -608,7 +599,7 @@ function updateMouth(tClock, dt) {
   // ease toward the target: closures snap in fast, openings ease, releases relax
   for (const k of KEYS) {
     const cur = face[k], tgt = mtarget[k];
-    let rate = tgt > cur ? 20 : 13;               // quicker attack so short sounds reach their full shape
+    let rate = tgt > cur ? 16 : 11;               // quicker attack so short sounds reach their full shape
     if ((k === 'mouthPress' || k === 'mouthFV') && tgt > cur) rate = 28;
     if (k === 'jawOpen' && (mtarget.mouthPress > 0.5 || mtarget.mouthFV > 0.5)) rate = 24;
     if (e && e.v === 'rest' && tgt < cur) rate = 16;   // settle into pauses promptly
@@ -707,13 +698,13 @@ function clipLife(dt, talk, B, root) {
     mo.nextGesture = body.t + 11 + Math.random() * 8;
     const pool = TALK_CLIPS.filter(n => CLIPS.clips[n] && n !== mo.lastGesture);
     mo.lastGesture = Math.random() < 0.15 && CLIPS.clips.shrugging ? 'shrugging' : pool[Math.floor(Math.random() * pool.length)];
-    playClip(mo.lastGesture, 0.9);
+    playClip(mo.lastGesture, 1.3);
   } else if (listening && mo.mode === 'idle' && body.t > mo.nextNod) {
     mo.mode = 'nod'; mo.nextNod = body.t + 8 + Math.random() * 7;
     playClip(NOD_CLIPS[Math.floor(Math.random() * NOD_CLIPS.length)], 0.6);
   }
   if ((mo.mode === 'gesture' && (mo.cur.t > mo.gestureEnd || end)) || (mo.mode === 'nod' && end)) {
-    mo.mode = 'idle'; playClip(IDLE_CLIPS[0], 1.1);
+    mo.mode = 'idle'; playClip(IDLE_CLIPS[0], 1.6);
   }
   // mocap plays a little slower than recorded: calmer, more deliberate gestures
   const sp = n => CLIP_SPEED[n] ?? 0.9;
@@ -728,7 +719,7 @@ function clipLife(dt, talk, B, root) {
     const a = amp * (i === 3 || i === 4 ? 0.75 : 1);           // keep the face toward the learner
     if (a < 1) _qb.slerp(_qi.identity(), 1 - a);
     // follow-through: each bone trails its target slightly, so quick mocap snaps become smooth arcs
-    if (!x.s) x.s = _qb.clone(); else x.s.slerp(_qb, 1 - Math.exp(-dt * (i < 5 ? 7 : 9)));
+    if (!x.s) x.s = _qb.clone(); else x.s.slerp(_qb, 1 - Math.exp(-dt * (i < 5 ? 4 : 5)));
     const target = _qb.copy(x.s).multiply(x.rest);                       // world-space delta on top of the rest orientation
     modelQ(x.b.parent, root, _qp).invert();
     x.b.quaternion.copy(_qp.multiply(target));
@@ -736,12 +727,15 @@ function clipLife(dt, talk, B, root) {
 }
 // eyes: the same gaze the old cast used (quick glances away and back), turned into eye-bone rotations
 const _qe = new THREE.Quaternion(), _ee = new THREE.Euler();
-function eyeLife(B, root) {
+const eyeS = { x: 0, y: 0 };
+function eyeLife(B, root, dt = 1 / 60) {
+  const k = 1 - Math.exp(-dt * 5);          // slow, soft eye moves (no darting)
+  eyeS.x += (gaze.tx - eyeS.x) * k; eyeS.y += (gaze.ty - eyeS.y) * k;
   for (const x of [B.eyeL, B.eyeR]) {
     if (!x) continue;
     if (!x.restM) x.restM = modelQ(x.b, root, new THREE.Quaternion());
     // gaze.x: look right/left, gaze.y: up/down, in model space (+Z faces the camera)
-    _ee.set(-gaze.y * 1.3, gaze.x * 1.3, 0, 'YXZ'); _qe.setFromEuler(_ee).multiply(x.restM);
+    _ee.set(-eyeS.y * 0.55, eyeS.x * 0.55, 0, 'YXZ'); _qe.setFromEuler(_ee).multiply(x.restM);
     modelQ(x.b.parent, root, _qp).invert(); x.b.quaternion.copy(_qp.multiply(_qe));
   }
 }
@@ -749,7 +743,7 @@ function bodyLife(dt, talk) {
   const B = PARTS[shown]?.body; if (!B) return;
   body.t += dt; const t = body.t, k = REDUCED ? 0.3 : 1;
   if (CLIPS) {
-    clipLife(dt, talk, B, MODELS[shown]); eyeLife(B, MODELS[shown]);
+    clipLife(dt, talk, B, MODELS[shown]); eyeLife(B, MODELS[shown], dt);
     if (t > body.nextExpr) { body.smileT = talk > 0.08 ? 0.12 + Math.random() * 0.25 : 0.12; body.nextExpr = t + 1.5 + Math.random() * 2.5; }
     if (talk > 0.55 && Math.random() < dt * 3) body.beat = 1;
     body.beat = Math.max(0, body.beat - dt * 4);
@@ -788,7 +782,7 @@ function bodyLife(dt, talk) {
   if (t > body.nextExpr) { body.smileT = talk > 0.08 ? 0.12 + Math.random() * 0.25 : 0.12; body.nextExpr = t + 1.5 + Math.random() * 2.5; }
   EXPR.smile += (body.smileT - EXPR.smile) * (1 - Math.exp(-dt * 3));
   EXPR.browUp += (Math.min(0.5, body.beat * 0.45 + talk * 0.08) - EXPR.browUp) * (1 - Math.exp(-dt * 8));
-  eyeLife(B, MODELS[shown]);
+  eyeLife(B, MODELS[shown], dt);
 }
 let userLevel = 0;
 function readUserLevel() { if (conv) { try { return conv.getInputVolume(); } catch (e) {} } return 0; }
@@ -801,8 +795,8 @@ function step(now, dt) {
   userLevel += (readUserLevel() - userLevel) * (1 - Math.exp(-dt * 5));
   if (now > nextBlink && blinkStart < 0) blinkStart = now;
   if (blinkStart >= 0) {
-    const t = (now - blinkStart) / 150;
-    face.blink = t < 1 ? Math.sin(Math.PI * t) : 0;
+    const t = (now - blinkStart) / 200;
+    face.blink = t < 1 ? Math.pow(Math.sin(Math.PI * t), 0.8) : 0;
     if (t >= 1) { blinkStart = -1; nextBlink = now + 2200 + Math.random() * 3800; }
   }
   // subtle idle life: slow breathing and a gentle weight shift (kept tiny on purpose)
