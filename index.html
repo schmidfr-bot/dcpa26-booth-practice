@@ -674,8 +674,8 @@ const CLIP_SPEED = { talking: 0.75, talking_1: 0.75, talking_3: 0.75, shrugging:
 const mo = { cur: null, prev: null, fade: 1, fadeLen: 0.5, talkHold: 0, mode: 'idle', nextNod: 4 };
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qp = new THREE.Quaternion(), _qi = new THREE.Quaternion();
 function modelQ(o, root, out) { out.identity(); const ch = []; for (let x = o; x && x !== root; x = x.parent) ch.push(x); for (let i = ch.length - 1; i >= 0; i--) out.multiply(ch[i].quaternion); return out; }
-function playClip(name, fadeLen = 0.5) {
-  if (mo.cur && mo.cur.name === name) return;
+function playClip(name, fadeLen = 0.5, again = false) {
+  if (mo.cur && mo.cur.name === name && !again) return;
   mo.prev = mo.cur; mo.cur = { name, c: CLIPS.clips[name], t: 0 }; mo.fade = 0; mo.fadeLen = fadeLen;
 }
 function sampleClip(st, i, out) {
@@ -691,18 +691,25 @@ function clipLife(dt, talk, B, root) {
   // listening / talking state, with a little hold so short pauses don't flip it
   mo.talkHold = talk > 0.08 ? 0.9 : Math.max(0, mo.talkHold - dt);
   const talking = mo.talkHold > 0, listening = !talking && userLevel > 0.05;
+  // Mostly calm: idle breathing while talking or listening. A gesture clip plays only now and then
+  // (a key moment), for a few seconds, then he settles back. Listening gets an occasional nod.
   const end = mo.cur && mo.cur.t > mo.cur.c.dur - mo.fadeLen;
-  if (talking && (mo.mode !== 'talk' || end)) {
-    mo.mode = 'talk'; const pool = TALK_CLIPS.filter(n => CLIPS.clips[n] && n !== mo.cur?.name);
-    playClip(Math.random() < 0.12 && CLIPS.clips.shrugging ? 'shrugging' : pool[Math.floor(Math.random() * pool.length)], 0.8);
-  } else if (!talking && (mo.mode === 'talk' || !mo.cur || end)) {
-    mo.mode = 'idle'; mo.nextNod = body.t + 3 + Math.random() * 4;
-    playClip(IDLE_CLIPS[Math.floor(Math.random() * IDLE_CLIPS.length)], 0.6);
+  if (talking && !mo.wasTalking) mo.nextGesture = Math.max(mo.nextGesture || 0, body.t + 1.2 + Math.random() * 1.5);
+  mo.wasTalking = talking;
+  if (!mo.cur || (mo.mode === 'idle' && end)) { playClip(IDLE_CLIPS[0], 1.2, true); mo.mode = 'idle'; }   // seamless idle loop
+  if (talking && mo.mode === 'idle' && body.t > (mo.nextGesture || 0)) {
+    mo.mode = 'gesture'; mo.gestureEnd = 2.6 + Math.random() * 1.2;     // seconds of clip time
+    mo.nextGesture = body.t + 11 + Math.random() * 8;
+    const pool = TALK_CLIPS.filter(n => CLIPS.clips[n] && n !== mo.lastGesture);
+    mo.lastGesture = Math.random() < 0.15 && CLIPS.clips.shrugging ? 'shrugging' : pool[Math.floor(Math.random() * pool.length)];
+    playClip(mo.lastGesture, 0.9);
   } else if (listening && mo.mode === 'idle' && body.t > mo.nextNod) {
-    mo.mode = 'nod'; mo.nextNod = body.t + 5 + Math.random() * 5;
-    playClip(NOD_CLIPS[Math.floor(Math.random() * NOD_CLIPS.length)], 0.35);
+    mo.mode = 'nod'; mo.nextNod = body.t + 8 + Math.random() * 7;
+    playClip(NOD_CLIPS[Math.floor(Math.random() * NOD_CLIPS.length)], 0.6);
   }
-  if (mo.mode === 'nod' && end) { mo.mode = 'idle'; playClip(IDLE_CLIPS[0], 0.5); }
+  if ((mo.mode === 'gesture' && (mo.cur.t > mo.gestureEnd || end)) || (mo.mode === 'nod' && end)) {
+    mo.mode = 'idle'; playClip(IDLE_CLIPS[0], 1.1);
+  }
   // mocap plays a little slower than recorded: calmer, more deliberate gestures
   const sp = n => CLIP_SPEED[n] ?? 0.9;
   mo.cur.t += dt * sp(mo.cur.name); if (mo.prev) mo.prev.t = Math.min(mo.prev.t + dt * sp(mo.prev.name), mo.prev.c.dur);
