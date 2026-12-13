@@ -300,6 +300,12 @@ function prepModel(gltf, key) {
     if (mode === 3 && side) parts.irises.push({ m, side, local: m.geometry.boundingSphere.center.clone(), M0: m.matrix.clone() });
     if (mname.startsWith('Brow')) parts.brows.push(...[m, o].filter(Boolean).map(x => ({ x, y0: x.position.y, z0: x.position.z })));
   }
+  // skinned new-cast models: keep the arm and upper-body bones for gestures (rest pose stored)
+  const bn = n => { const b = gltf.scene.getObjectByName(n); return b ? { b, q0: b.quaternion.clone() } : null; };
+  if (gltf.scene.getObjectByName('DEF-UpperArm_1L')) parts.body = {
+    spine: bn('DEF-Spine'), rib: bn('DEF-RibCage'), chest: bn('DEF-Chest'), neck: bn('DEF-Neck'), head: bn('DEF-Head'),
+    L: { sh: bn('DEF-ShoulderL'), ua: bn('DEF-UpperArm_1L'), ua2: bn('DEF-UpperArm_2L'), fa: bn('DEF-Forearm_1L'), fa2: bn('DEF-Forearm_2L'), wr: bn('DEF-WristL') },
+    R: { sh: bn('DEF-ShoulderR'), ua: bn('DEF-UpperArm_1R'), ua2: bn('DEF-UpperArm_2R'), fa: bn('DEF-Forearm_1R'), fa2: bn('DEF-Forearm_2R'), wr: bn('DEF-WristR') } };
   for (const ir of parts.irises) { ir.c = eyeC[ir.side]; ir.m.matrixAutoUpdate = false; }
   parts.irises = parts.irises.filter(ir => ir.c);
   PARTS[key] = parts;
@@ -326,11 +332,13 @@ resize();
 
 // ---------- face controls ----------
 const face = { jawOpen: 0, mouthWide: 0, mouthRound: 0, mouthPress: 0, mouthFV: 0, blink: 0 };
-const BASE_MORPH = { relax: 0.55 };   // resting expression on models that have these keys (Snow: half-relaxed lids)
+const BASE_MORPH = { relax: 0.55 };
+const EXPR = { smile: 0, browUp: 0 };   // expression layer on top of speech (new cast)   // resting expression on models that have these keys (Snow: half-relaxed lids)
 function applyFace() {
   for (const m of morphMeshes) {
     const d = m.morphTargetDictionary, inf = m.morphTargetInfluences;
     for (const k in BASE_MORPH) if (d[k] !== undefined) inf[d[k]] = BASE_MORPH[k] * (1 - face.blink);
+    for (const k in EXPR) if (d[k] !== undefined) inf[d[k]] = EXPR[k];
     for (const k in face) if (d[k] !== undefined) inf[d[k]] = face[k];
   }
 }
@@ -583,6 +591,51 @@ function idleLife(now, dt, tb) {
   rig.updateMatrixWorld(true);
   if (P) for (const ir of P.irises) ir.m.material.uniforms.uIrisC.value.copy(ir.local).applyMatrix4(ir.m.matrixWorld);
 }
+// ---------- body life (skinned new cast): breathing, weight shift, talking gestures, livelier expressions ----------
+const GEST = {   // per-side arm targets: upper arm forward (x) / out (z), forearm bend, wrist
+  rest:    { ua: [0.05, 0.04], fa: 0.18, wr: 0 },
+  palm:    { ua: [0.55, 0.16], fa: 1.45, wr: -0.25 },
+  explain: { ua: [0.38, 0.10], fa: 1.20, wr: -0.10 },
+  low:     { ua: [0.22, 0.12], fa: 0.85, wr: -0.15 },
+};
+const body = { cur: { L: { ua: [0.05, 0.04], fa: 0.18, wr: 0 }, R: { ua: [0.05, 0.04], fa: 0.18, wr: 0 } }, tgt: { L: 'rest', R: 'rest' }, next: 0, t: 0, beat: 0, smileT: 0, nextExpr: 0 };
+const _q = new THREE.Quaternion(), _eb = new THREE.Euler();
+function setBone(x, ex, ey, ez) { if (!x) return; _eb.set(ex, ey, ez); x.b.quaternion.copy(x.q0).multiply(_q.setFromEuler(_eb)); }
+function bodyLife(dt, talk) {
+  const B = PARTS[shown]?.body; if (!B) return;
+  body.t += dt; const t = body.t, k = REDUCED ? 0.3 : 1;
+  // choose gestures while talking; drift back to rest when quiet
+  if (t > body.next) {
+    if (talk > 0.08) {
+      const r = Math.random();
+      if (r < 0.35) { const s = Math.random() < 0.6 ? 'R' : 'L'; body.tgt[s] = 'palm'; body.tgt[s === 'R' ? 'L' : 'R'] = 'rest'; }
+      else if (r < 0.6) { body.tgt.L = body.tgt.R = 'explain'; }
+      else if (r < 0.8) { body.tgt.R = 'low'; body.tgt.L = Math.random() < 0.5 ? 'low' : 'rest'; }
+      else { body.tgt.L = body.tgt.R = 'rest'; }
+      body.next = t + 1.2 + Math.random() * 1.8;
+    } else { body.tgt.L = body.tgt.R = 'rest'; body.next = t + 0.5; }
+  }
+  if (talk > 0.55 && Math.random() < dt * 3) body.beat = 1;          // small beats on stressed syllables
+  body.beat = Math.max(0, body.beat - dt * 4);
+  const g = 1 - Math.exp(-dt * 5.5);
+  for (const s of ['L', 'R']) {
+    const c = body.cur[s], T = GEST[body.tgt[s]];
+    c.ua[0] += (T.ua[0] - c.ua[0]) * g; c.ua[1] += (T.ua[1] - c.ua[1]) * g; c.fa += (T.fa - c.fa) * g; c.wr += (T.wr - c.wr) * g;
+    const sg = s === 'L' ? 1 : -1, sway = 0.02 * Math.sin(t * 1.3 + (s === 'L' ? 0 : 1.7));
+    const beat = body.tgt[s] !== 'rest' ? body.beat * 0.12 : 0;
+    setBone(B[s].ua, k * (c.ua[0] + sway), 0, k * sg * -c.ua[1]);
+    setBone(B[s].fa, k * (c.fa + beat), 0, 0);
+    setBone(B[s].wr, k * c.wr, 0, 0);
+  }
+  // breathing and weight shift in the torso, a little lean in while talking
+  setBone(B.chest, 0.012 * Math.sin(t * 2 * Math.PI / 4.2) - talk * 0.02 * k, 0, 0);
+  setBone(B.spine, 0, 0.01 * Math.sin(t * 0.5), 0.012 * Math.sin(t * 2 * Math.PI / 9.5) * k);
+  setBone(B.head, 0, 0.03 * Math.sin(t * 0.7) * k, 0.015 * Math.sin(t * 0.45) * k);
+  // expressions: warm smile while talking with changes now and then, brows lift on beats
+  if (t > body.nextExpr) { body.smileT = talk > 0.08 ? 0.12 + Math.random() * 0.25 : 0.12; body.nextExpr = t + 1.5 + Math.random() * 2.5; }
+  EXPR.smile += (body.smileT - EXPR.smile) * (1 - Math.exp(-dt * 3));
+  EXPR.browUp += (Math.min(0.5, body.beat * 0.45 + talk * 0.08) - EXPR.browUp) * (1 - Math.exp(-dt * 8));
+}
 let userLevel = 0;
 function readUserLevel() { if (conv) { try { return conv.getInputVolume(); } catch (e) {} } return 0; }
 
@@ -605,6 +658,7 @@ function step(now, dt) {
   rig.rotation.z = 0.0045 * Math.sin(tb * 2 * Math.PI / 9.5) + 0.002 * Math.sin(tb * 2 * Math.PI / 5.3);
   rig.rotation.y = 0.006 * Math.sin(tb * 2 * Math.PI / 12.7);
   idleLife(now, dt, tb);
+  { const dm = window.__dale?.demo; bodyLife(dt, dm ? dm.level(tb) : ((speaker !== 'coach' && (live || !!conv || !!testSrc)) || manualClock !== null ? level : 0)); }
   if (window.__dale?.hold) Object.assign(face, window.__dale.hold);
   applyFace();
   renderer.render(scene, camera);
@@ -805,7 +859,8 @@ $('file').addEventListener('change', async (ev) => {
 // offline stepping for recording test clips
 async function recordPrep() { showTitle(false); lineEnv = await loadLine(); manualClock = 0; startLine(0); }
 function recordStep(ms) { manualClock += ms; step(performance.now(), ms / 1000); }
-window.__dale = { loadShow: async (k) => { await loadChar(k); showModel(k); }, face, gaze, PARTS, setBrow: (v) => { browT = v; }, showTitle, setPersona, showModel, swapTo, addSegments, speakerFromAudio, getSpeaker: () => speaker, rig, recordPrep, recordStep, tl: () => timeline, fakeConv: (on) => { conv = on ? { getOutputVolume: () => 0.5, getOutputByteFrequencyData: () => new Uint8Array(64).fill(90) } : null; showCoach(); } };
+let idleClock = 0; function idleStep(ms) { idleClock += ms; manualClock = null; step(idleClock, ms / 1000); }
+window.__dale = { idleStep, camera, scene, MODELS, body, GEST, EXPR, loadShow: async (k) => { await loadChar(k); showModel(k); }, face, gaze, PARTS, setBrow: (v) => { browT = v; }, showTitle, setPersona, showModel, swapTo, addSegments, speakerFromAudio, getSpeaker: () => speaker, rig, recordPrep, recordStep, tl: () => timeline, fakeConv: (on) => { conv = on ? { getOutputVolume: () => 0.5, getOutputByteFrequencyData: () => new Uint8Array(64).fill(90) } : null; showCoach(); } };
 }
 </script>
 </body>

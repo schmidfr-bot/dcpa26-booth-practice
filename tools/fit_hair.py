@@ -60,5 +60,9 @@ try: mat.surface_render_method = 'DITHERED'
 except Exception: pass
 mat.use_backface_culling = False
 me.materials.clear(); me.materials.append(mat)
+arm = next((o for o in bpy.data.objects if o.type == 'ARMATURE'), None)
+if arm:   # skinned base: hair follows the head bone
+    g = hair.vertex_groups.new(name='DEF-Head'); g.add(list(range(len(me.vertices))), 1.0, 'REPLACE')
+    hair.parent = arm; m = hair.modifiers.new('Armature', 'ARMATURE'); m.object = arm
 bpy.ops.export_scene.gltf(filepath=A['out'], export_format='GLB', export_morph=True, export_morph_normal=True, export_yup=True, export_image_format='AUTO')
 print('HAIR OK', len(me.vertices))
