@@ -86,6 +86,29 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 panel.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color().setRGB(0.05, 0.055, 0.07, THREE.LinearSRGBColorSpace);
+// CPA.com-style backdrop: navy to blue gradient, a soft glow behind the speaker, soft purple wave lines and out-of-focus office lights
+function brandBackdrop() {
+  const W = 1600, H = 1000, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  let gr = g.createLinearGradient(0, 0, W, H); gr.addColorStop(0, '#0B1850'); gr.addColorStop(0.55, '#0F206C'); gr.addColorStop(1, '#1E2F9A');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  gr = g.createRadialGradient(W * 0.5, H * 0.42, 40, W * 0.5, H * 0.45, W * 0.55); gr.addColorStop(0, 'rgba(120,150,255,0.38)'); gr.addColorStop(1, 'rgba(120,150,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  // out-of-focus window lights, like an office far behind
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  g.filter = 'blur(18px)';
+  for (let i = 0; i < 26; i++) { const x = rnd() * W, y = H * (0.15 + rnd() * 0.5), r = 18 + rnd() * 46; g.fillStyle = `rgba(${170 + rnd() * 60 | 0},${180 + rnd() * 50 | 0},255,${0.05 + rnd() * 0.1})`; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+  g.filter = 'none';
+  // soft wave lines
+  g.lineWidth = 2;
+  for (let k = 0; k < 7; k++) {
+    g.strokeStyle = k % 3 === 0 ? 'rgba(138,77,255,0.35)' : 'rgba(150,175,255,0.18)'; g.beginPath();
+    for (let x = 0; x <= W; x += 8) { const y = H * 0.78 + k * 16 + Math.sin(x / 210 + k * 0.6) * (26 + k * 4) + Math.sin(x / 90 + k) * 6; x ? g.lineTo(x, y) : g.moveTo(x, y); }
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const BRAND_BG = brandBackdrop();
+scene.background = BRAND_BG;
 { const hemi = new THREE.HemisphereLight(0xdfe6ff, 0x4a3f3a, 1.1); scene.add(hemi);
   const key = new THREE.DirectionalLight(0xfff1e0, 2.4); key.position.set(-1.2, 2.2, 2.0); scene.add(key);
   const rim = new THREE.DirectionalLight(0xbcd2ff, 1.4); rim.position.set(1.5, 1.8, -1.5); scene.add(rim);
@@ -270,7 +293,13 @@ function prepModel(gltf, key) {
     const look = LOOK_Q || LOOK[key] || (mname.startsWith('W_') ? 'smooth' : 'ink');   // new cast: smooth film look (decided Dec 2026)
     if (mname.startsWith('W_')) {               // Snow-style textured model
       if (m.morphTargetDictionary) { morphMeshes.push(m); m.morphTargetInfluences.fill(0); }
-      if (look === 'smooth') { m.material.roughness = Math.max(.5, m.material.roughness ?? .6); m.material.metalness = 0; continue; }
+      if (look === 'smooth') {
+        m.material.roughness = Math.max(.5, m.material.roughness ?? .6); m.material.metalness = 0;
+        // the inside of the mouth should read dark, like a film character, not a lit pink box
+        if (mname === 'W_tongue' || mname === 'W_gums') { m.material.color.multiplyScalar(0.32); m.material.roughness = 0.9; }
+        if (mname === 'W_teeth') { m.material.color.multiplyScalar(0.78); }
+        continue;
+      }
       const map = m.material.map; m.material = toonMat(mname, 0, false, key);
       if (map) { m.material.uniforms.uMap.value = map; m.material.uniforms.uHasMap.value = 1; }
       const push = INK_PUSH[mname] || 0;
@@ -333,13 +362,15 @@ resize();
 // ---------- face controls ----------
 const face = { jawOpen: 0, mouthWide: 0, mouthRound: 0, mouthPress: 0, mouthFV: 0, blink: 0 };
 const BASE_MORPH = { relax: 0.55 };
-const EXPR = { smile: 0, browUp: 0 };   // expression layer on top of speech (new cast)   // resting expression on models that have these keys (Snow: half-relaxed lids)
+const EXPR = { smile: 0, browUp: 0 };
+const NEW_MOUTH = { jawOpen: 0.6, mouthWide: 0.45, mouthRound: 0.85 };   // expression layer on top of speech (new cast)   // resting expression on models that have these keys (Snow: half-relaxed lids)
 function applyFace() {
   for (const m of morphMeshes) {
     const d = m.morphTargetDictionary, inf = m.morphTargetInfluences;
     for (const k in BASE_MORPH) if (d[k] !== undefined) inf[d[k]] = BASE_MORPH[k] * (1 - face.blink);
     for (const k in EXPR) if (d[k] !== undefined) inf[d[k]] = EXPR[k];
-    for (const k in face) if (d[k] !== undefined) inf[d[k]] = face[k];
+    const gain = d.relax !== undefined ? NEW_MOUTH : null;   // new cast: smaller jaw, gentler wide shape
+    for (const k in face) if (d[k] !== undefined) inf[d[k]] = face[k] * (gain?.[k] ?? 1);
   }
 }
 let nextBlink = performance.now() + 1500, blinkStart = -1;
@@ -594,9 +625,9 @@ function idleLife(now, dt, tb) {
 // ---------- body life (skinned new cast): breathing, weight shift, talking gestures, livelier expressions ----------
 const GEST = {   // per-side arm targets: upper arm forward (x) / out (z), forearm bend, wrist
   rest:    { ua: [0.05, 0.04], fa: 0.18, wr: 0 },
-  palm:    { ua: [0.55, 0.16], fa: 1.45, wr: -0.25 },
-  explain: { ua: [0.38, 0.10], fa: 1.20, wr: -0.10 },
-  low:     { ua: [0.22, 0.12], fa: 0.85, wr: -0.15 },
+  palm:    { ua: [0.40, 0.12], fa: 1.25, wr: -0.20 },
+  explain: { ua: [0.30, 0.08], fa: 1.05, wr: -0.10 },
+  low:     { ua: [0.18, 0.10], fa: 0.75, wr: -0.12 },
 };
 const body = { cur: { L: { ua: [0.05, 0.04], fa: 0.18, wr: 0 }, R: { ua: [0.05, 0.04], fa: 0.18, wr: 0 } }, tgt: { L: 'rest', R: 'rest' }, next: 0, t: 0, beat: 0, smileT: 0, nextExpr: 0 };
 const _q = new THREE.Quaternion(), _eb = new THREE.Euler();
@@ -608,11 +639,11 @@ function bodyLife(dt, talk) {
   if (t > body.next) {
     if (talk > 0.08) {
       const r = Math.random();
-      if (r < 0.35) { const s = Math.random() < 0.6 ? 'R' : 'L'; body.tgt[s] = 'palm'; body.tgt[s === 'R' ? 'L' : 'R'] = 'rest'; }
-      else if (r < 0.6) { body.tgt.L = body.tgt.R = 'explain'; }
-      else if (r < 0.8) { body.tgt.R = 'low'; body.tgt.L = Math.random() < 0.5 ? 'low' : 'rest'; }
+      if (r < 0.25) { const s = Math.random() < 0.6 ? 'R' : 'L'; body.tgt[s] = 'palm'; body.tgt[s === 'R' ? 'L' : 'R'] = 'rest'; }
+      else if (r < 0.45) { body.tgt.L = body.tgt.R = 'explain'; }
+      else if (r < 0.7) { body.tgt.R = 'low'; body.tgt.L = 'rest'; }
       else { body.tgt.L = body.tgt.R = 'rest'; }
-      body.next = t + 1.2 + Math.random() * 1.8;
+      body.next = t + 1.8 + Math.random() * 2.2;
     } else { body.tgt.L = body.tgt.R = 'rest'; body.next = t + 0.5; }
   }
   if (talk > 0.55 && Math.random() < dt * 3) body.beat = 1;          // small beats on stressed syllables
