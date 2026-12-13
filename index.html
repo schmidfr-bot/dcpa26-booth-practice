@@ -295,6 +295,10 @@ function prepModel(gltf, key) {
       if (m.morphTargetDictionary) { morphMeshes.push(m); m.morphTargetInfluences.fill(0); }
       if (look === 'smooth') {
         m.material.roughness = Math.max(.5, m.material.roughness ?? .6); m.material.metalness = 0;
+        // living eyes: wet, glossy eyeballs, a clear cornea that catches the light, and Snow's own catchlight dots
+        if (mname === 'W_eyes') { m.material.roughness = 0.18; }
+        if (mname === 'W_cornea') { m.material.transparent = true; m.material.opacity = 0.12; m.material.roughness = 0.02; m.material.depthWrite = false; m.renderOrder = 2; }
+        if (mname === 'W_eyedot') { m.material = new THREE.MeshBasicMaterial({ color: 0xffffff }); m.renderOrder = 3; }
         // the inside of the mouth should read dark, like a film character, not a lit pink box
         if (mname === 'W_tongue' || mname === 'W_gums') { m.material.color.multiplyScalar(0.32); m.material.roughness = 0.9; }
         if (mname === 'W_teeth') { m.material.color.multiplyScalar(0.78); }
@@ -333,6 +337,7 @@ function prepModel(gltf, key) {
   // skinned new-cast models: keep the arm and upper-body bones for gestures (rest pose stored)
   const bn = n => { const b = gltf.scene.getObjectByName(n); return b ? { b, q0: b.quaternion.clone() } : null; };
   if (gltf.scene.getObjectByName('DEF-UpperArm_1L')) parts.body = {
+    eyeL: bn('DEF-EyeL'), eyeR: bn('DEF-EyeR'),
     spine: bn('DEF-Spine'), rib: bn('DEF-RibCage'), chest: bn('DEF-Chest'), neck: bn('DEF-Neck'), head: bn('DEF-Head'),
     L: { sh: bn('DEF-ShoulderL'), ua: bn('DEF-UpperArm_1L'), ua2: bn('DEF-UpperArm_2L'), fa: bn('DEF-Forearm_1L'), fa2: bn('DEF-Forearm_2L'), wr: bn('DEF-WristL') },
     R: { sh: bn('DEF-ShoulderR'), ua: bn('DEF-UpperArm_1R'), ua2: bn('DEF-UpperArm_2R'), fa: bn('DEF-Forearm_1R'), fa2: bn('DEF-Forearm_2R'), wr: bn('DEF-WristR') } };
@@ -729,11 +734,22 @@ function clipLife(dt, talk, B, root) {
     x.b.quaternion.copy(_qp.multiply(target));
   });
 }
+// eyes: the same gaze the old cast used (quick glances away and back), turned into eye-bone rotations
+const _qe = new THREE.Quaternion(), _ee = new THREE.Euler();
+function eyeLife(B, root) {
+  for (const x of [B.eyeL, B.eyeR]) {
+    if (!x) continue;
+    if (!x.restM) x.restM = modelQ(x.b, root, new THREE.Quaternion());
+    // gaze.x: look right/left, gaze.y: up/down, in model space (+Z faces the camera)
+    _ee.set(-gaze.y * 1.3, gaze.x * 1.3, 0, 'YXZ'); _qe.setFromEuler(_ee).multiply(x.restM);
+    modelQ(x.b.parent, root, _qp).invert(); x.b.quaternion.copy(_qp.multiply(_qe));
+  }
+}
 function bodyLife(dt, talk) {
   const B = PARTS[shown]?.body; if (!B) return;
   body.t += dt; const t = body.t, k = REDUCED ? 0.3 : 1;
   if (CLIPS) {
-    clipLife(dt, talk, B, MODELS[shown]);
+    clipLife(dt, talk, B, MODELS[shown]); eyeLife(B, MODELS[shown]);
     if (t > body.nextExpr) { body.smileT = talk > 0.08 ? 0.12 + Math.random() * 0.25 : 0.12; body.nextExpr = t + 1.5 + Math.random() * 2.5; }
     if (talk > 0.55 && Math.random() < dt * 3) body.beat = 1;
     body.beat = Math.max(0, body.beat - dt * 4);
@@ -772,6 +788,7 @@ function bodyLife(dt, talk) {
   if (t > body.nextExpr) { body.smileT = talk > 0.08 ? 0.12 + Math.random() * 0.25 : 0.12; body.nextExpr = t + 1.5 + Math.random() * 2.5; }
   EXPR.smile += (body.smileT - EXPR.smile) * (1 - Math.exp(-dt * 3));
   EXPR.browUp += (Math.min(0.5, body.beat * 0.45 + talk * 0.08) - EXPR.browUp) * (1 - Math.exp(-dt * 8));
+  eyeLife(B, MODELS[shown]);
 }
 let userLevel = 0;
 function readUserLevel() { if (conv) { try { return conv.getInputVolume(); } catch (e) {} } return 0; }
